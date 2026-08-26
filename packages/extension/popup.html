@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
     <title>jx-baa</title>
@@ -34,14 +34,14 @@
     </style>
   </head>
   <body>
-    <h1>jx-baa bridge</h1>
-    <label for="server-url">Local server</label>
+    <h1>JX-BAA 桥接</h1>
+    <label for="server-url">本地服务器</label>
     <input id="server-url" placeholder="ws://127.0.0.1:8944" />
-    <label for="pairing-code">Pairing code (printed by the server)</label>
+    <label for="pairing-code">配对码（服务器终端打印）</label>
     <input id="pairing-code" inputmode="numeric" maxlength="6" placeholder="000000" />
     <div class="row">
-      <button id="pair">Connect</button>
-      <button id="stop" class="secondary">Stop agent link</button>
+      <button id="pair">连接</button>
+      <button id="stop" class="secondary">断开 agent 链接</button>
     </div>
     <div id="status"><span class="dot"></span><span id="status-text">…</span></div>
     <script type="module" src="./src/popup.ts"></script>

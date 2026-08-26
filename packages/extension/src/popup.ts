@@ -7,7 +7,7 @@ interface StatusSnapshot {
 
 function render(snapshot: StatusSnapshot | undefined): void {
   if (!snapshot) {
-    $("status-text").textContent = "service worker asleep — click Connect to wake it";
+    $("status-text").textContent = "Service Worker 休眠中 — 点击「连接」唤醒";
     return;
   }
   const dot = document.querySelector<HTMLElement>(".dot");

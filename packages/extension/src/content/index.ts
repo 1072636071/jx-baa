@@ -93,19 +93,47 @@ function indexPage(maxElements: number): CsResponse & { ok: true } {
 
 function collectCandidates(): HTMLElement[] {
   const all = Array.from(document.body?.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR) ?? []);
-  const visible = all.filter(isVisible);
-  // Keep the outermost of nested interactive elements (a span[role=button]
-  // inside a button adds noise, not information).
+  if (all.length === 0) return [];
+
+  // Deduplicate: keep only the outermost interactive element when one is
+  // nested inside another (e.g. a[role=button] inside a real <button>).
+  // Sort shallow-first so a parent is always seen before its descendants.
+  const byDepth = all.map((el) => ({ el, depth: domDepth(el) }));
+  byDepth.sort((a, b) => a.depth - b.depth);
+
   const kept: HTMLElement[] = [];
-  const shadowed = new Set<Element>();
-  for (const el of visible) {
-    if (shadowed.has(el)) continue;
-    kept.push(el);
-    for (const other of all) {
-      if (other !== el && el.contains(other)) shadowed.add(other);
+  for (const { el } of byDepth) {
+    let contained = false;
+    for (const k of kept) {
+      if (k.contains(el)) {
+        contained = true;
+        break;
+      }
     }
+    if (!contained) kept.push(el);
   }
-  return kept;
+
+  // Visibility check is expensive (forces layout); do it last on the
+  // deduplicated set.
+  const visible = kept.filter(isVisible);
+
+  // Hard cap: pathological pages should not hang the agent.
+  const CAP = 800;
+  if (visible.length > CAP) {
+    console.warn(`[jx-baa-cs] truncated interactive list from ${visible.length} to ${CAP}`);
+    return visible.slice(0, CAP);
+  }
+  return visible;
+}
+
+function domDepth(el: Element): number {
+  let d = 0;
+  let cur: Element | null = el;
+  while (cur) {
+    d++;
+    cur = cur.parentElement;
+  }
+  return d;
 }
 
 function isVisible(el: HTMLElement): boolean {
@@ -340,9 +368,7 @@ function closestLandmarkFree(el: HTMLElement): boolean {
 async function locate(elementId: string): Promise<CsResponse> {
   const el = resolveById(elementId);
   if (!el) return { ok: false, error: `element ${elementId} not found on the current page` };
-  el.scrollIntoView({ block: "center", inline: "center" });
-  await nextFrame();
-  await nextFrame(); // second frame lets smooth layouts settle
+  safeScrollIntoView(el);
   const rect = el.getBoundingClientRect();
   const docRect = {
     x: Math.round(rect.x + window.scrollX),
@@ -360,6 +386,15 @@ async function locate(elementId: string): Promise<CsResponse> {
     editable:
       el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable,
   };
+}
+
+/** Scroll only the main document to bring the element into the viewport centre.
+ *  Avoids scrollIntoView which can thrash on pages with sticky/fixed headers
+ *  or nested scroll containers (e.g. Baidu homepage). */
+function safeScrollIntoView(el: HTMLElement): void {
+  const rect = el.getBoundingClientRect();
+  const targetY = window.scrollY + rect.y - window.innerHeight / 2 + rect.height / 2;
+  window.scrollTo({ top: Math.max(0, targetY), behavior: "instant" });
 }
 
 function viewportCenter(el: HTMLElement): [number, number] {
@@ -382,9 +417,8 @@ function resolveById(elementId: string): HTMLElement | null {
 async function prepareFocus(elementId: string | undefined, mode: "clear" | "append"): Promise<CsResponse> {
   const el = (elementId ? resolveById(elementId) : (document.activeElement as HTMLElement | null)) ?? null;
   if (!el) return { ok: false, error: elementId ? `element ${elementId} not found` : "no focused element" };
-  el.scrollIntoView({ block: "center" });
+  safeScrollIntoView(el);
   el.focus();
-  await nextFrame();
 
   let cleared = false;
   if (mode === "clear") cleared = clearValue(el);

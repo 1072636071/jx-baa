@@ -50,7 +50,7 @@ export class RelayClient {
   private running = false;
   private generation = 0;
   private status: RelayState = "idle";
-  private detail = "not started";
+  private detail = "未启动";
 
   constructor(
     private readonly deps: { log?: (msg: string) => void; handle: ToolHandler },
@@ -89,7 +89,7 @@ export class RelayClient {
       // ignore
     }
     this.ws = null;
-    this.setStatus("idle", "disconnected by user");
+    this.setStatus("idle", "用户手动断开");
   }
 
   private setStatus(status: RelayState, detail: string): void {
@@ -104,7 +104,7 @@ export class RelayClient {
       const genAtStart = this.generation;
       try {
         await this.session();
-        if (this.status !== "error") this.setStatus("connecting", "connection lost; retrying");
+        if (this.status !== "error") this.setStatus("connecting", "连接丢失，正在重连");
       } catch (error) {
         this.setStatus("error", error instanceof Error ? error.message : String(error));
       }
@@ -112,7 +112,7 @@ export class RelayClient {
       await this.interruptibleSleep(delayMs, genAtStart);
       delayMs = this.generation !== genAtStart ? 1000 : Math.min(Math.max(delayMs, 1000) * 2, 15_000);
     }
-    this.setStatus("idle", "stopped");
+    this.setStatus("idle", "已停止");
   }
 
   /** Backoff that ends immediately when kick()/disconnect() bumps the generation. */
@@ -130,7 +130,7 @@ export class RelayClient {
     const token = await storageGet<string>("token");
     const pairingCode = await storageGet<string>("pendingPairingCode");
 
-    this.setStatus("connecting", `connecting ${url}`);
+    this.setStatus("connecting", `正在连接 ${url}`);
     const ws = new WebSocket(url);
     this.ws = ws;
     await waitForOpen(ws);
@@ -145,7 +145,7 @@ export class RelayClient {
       } catch {
         // ignore
       }
-      throw new Error("no pairing code yet — open the extension popup and enter the code from the server");
+      throw new Error("尚无配对码 — 请打开扩展弹窗，输入服务器终端打印的配对码");
     }
 
     const firstRaw = await nextMessage(ws);
@@ -153,22 +153,22 @@ export class RelayClient {
     try {
       parsed = JSON.parse(firstRaw);
     } catch {
-      throw new Error("handshake reply is not valid JSON");
+      throw new Error("握手响应不是有效 JSON");
     }
     const hello = safeParse(HandshakeServerSchema, parsed);
-    if (!hello.ok) throw new Error(`handshake malformed: ${hello.error}`);
+    if (!hello.ok) throw new Error(`握手格式错误：${hello.error}`);
     if (hello.data.type === "hello_err") {
       if (token && hello.data.reason.includes("token")) {
         await storageSet("token", null);
-        this.log("token rejected — clear it to re-pair with a fresh code");
+        this.log("令牌被拒绝 — 已清除，请用新配对码重新配对");
       }
       throw new Error(hello.data.reason);
     }
 
     await storageSet("token", hello.data.token);
     await storageSet("pendingPairingCode", null);
-    this.setStatus("connected", `paired · ${url}`);
-    this.log("relay connected");
+    this.setStatus("connected", `已配对 · ${url}`);
+    this.log("中继已连接");
 
     const heartbeat = setInterval(() => {
       if (ws.readyState === WebSocket.OPEN) {
@@ -238,11 +238,11 @@ function waitForOpen(ws: WebSocket): Promise<void> {
     };
     const onClose = (): void => {
       cleanup();
-      rejectOpen(new Error("connection closed during handshake"));
+      rejectOpen(new Error("握手期间连接关闭"));
     };
     const onError = (): void => {
       cleanup();
-      rejectOpen(new Error("cannot reach local-server (is it running?)"));
+      rejectOpen(new Error("无法连接到本地服务器（是否已启动？）"));
     };
     ws.addEventListener("open", onOpen);
     ws.addEventListener("close", onClose);
@@ -262,7 +262,7 @@ function nextMessage(ws: WebSocket): Promise<string> {
     };
     const onClose = (): void => {
       cleanup();
-      rejectNext(new Error("closed before handshake reply"));
+      rejectNext(new Error("握手响应前连接关闭"));
     };
     const cleanup = (): void => {
       ws.removeEventListener("message", onMessage);

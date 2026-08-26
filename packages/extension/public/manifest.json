@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "jx-baa bridge",
   "short_name": "jx-baa",
-  "description": "Co-driving bridge between your Chrome and the jx-baa local agent server.",
+  "description": "jx-baa 桥接扩展：在你的日常 Chrome 与本地 agent 服务器之间建立人机共驾通道。",
   "version": "0.1.0",
   "minimum_chrome_version": "116",
   "permissions": ["tabs", "storage", "debugger", "scripting"],
