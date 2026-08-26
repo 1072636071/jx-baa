@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>jx-baa</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        width: 280px;
+        margin: 0;
+        padding: 12px;
+        font: 13px/1.45 system-ui, sans-serif;
+        background: #16181d;
+        color: #e6e8ee;
+      }
+      h1 { font-size: 13px; margin: 0 0 10px; letter-spacing: 0.04em; text-transform: uppercase; color: #9aa3b2; }
+      label { display: block; margin: 8px 0 3px; font-size: 11px; color: #9aa3b2; }
+      input {
+        width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 6px;
+        border: 1px solid #333a46; background: #1e222a; color: inherit; font-size: 12px;
+      }
+      .row { display: flex; gap: 6px; margin-top: 10px; }
+      button {
+        flex: 1; padding: 7px 0; border-radius: 6px; border: 1px solid #333a46;
+        background: #26506b; color: white; font-size: 12px; cursor: pointer;
+      }
+      button.secondary { background: #2a2f39; }
+      #status { margin-top: 12px; padding: 8px; border-radius: 6px; background: #1e222a; font-size: 12px; min-height: 32px; }
+      .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #666; }
+      .dot.connected { background: #3fb950; }
+      .dot.connecting { background: #d29922; }
+      .dot.error { background: #f85149; }
+      small { color: #9aa3b2; }
+    </style>
+  </head>
+  <body>
+    <h1>jx-baa bridge</h1>
+    <label for="server-url">Local server</label>
+    <input id="server-url" placeholder="ws://127.0.0.1:8944" />
+    <label for="pairing-code">Pairing code (printed by the server)</label>
+    <input id="pairing-code" inputmode="numeric" maxlength="6" placeholder="000000" />
+    <div class="row">
+      <button id="pair">Connect</button>
+      <button id="stop" class="secondary">Stop agent link</button>
+    </div>
+    <div id="status"><span class="dot"></span><span id="status-text">…</span></div>
+    <script type="module" src="./src/popup.ts"></script>
+  </body>
+</html>

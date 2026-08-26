@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "jx-baa bridge",
+  "short_name": "jx-baa",
+  "description": "Co-driving bridge between your Chrome and the jx-baa local agent server.",
+  "version": "0.0.1",
+  "minimum_chrome_version": "116",
+  "permissions": ["tabs", "storage"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "sw.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "jx-baa"
+  }
+}

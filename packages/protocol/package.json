@@ -1,0 +1,17 @@
+{
+  "name": "@jx-baa/protocol",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Shared message schemas for the jx-baa relay (extension ⇄ local-server).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.25.76"
+  }
+}

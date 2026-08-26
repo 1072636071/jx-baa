@@ -1,0 +1,28 @@
+{
+  "name": "@jx-baa/local-server",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "jx-baa local agent server: WS relay + MCP stdio + session storage.",
+  "bin": {
+    "jx-baa-mcp": "./dist/main.js"
+  },
+  "scripts": {
+    "dev": "tsx src/main.ts",
+    "mcp": "tsx src/main.ts --stdio",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/main.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@jx-baa/protocol": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "ws": "^8.18.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.0",
+    "@types/ws": "^8.5.12",
+    "esbuild": "^0.24.0",
+    "tsx": "^4.19.0"
+  }
+}

@@ -9,3 +9,12 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Node / pnpm
+node_modules/
+dist/
+*.log
+
+# Local agent data (auth token / co-driving sessions)
+data/
+
