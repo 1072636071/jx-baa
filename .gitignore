@@ -1,0 +1,11 @@
+# Temporary working files (scripts / output / logs)
+.temp/
+
+# OS junk
+Thumbs.db
+.DS_Store
+
+# Editor
+.idea/
+.vscode/
+*.swp
