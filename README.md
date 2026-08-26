@@ -70,6 +70,8 @@ pnpm --filter @jx-baa/workbench dev        # 占位 UI
 
 ## 文档
 
+- [开发计划书](./docs/development-plan.md) — 当前状态、里程碑计划、执行顺序、风险与待决事项
+- [能力规划图](./docs/capability-roadmap.md) — 能力分层演进、按里程碑的能力矩阵、依赖关系与非目标
 - `CONTEXT.md` — 统一语言（共驾会话 / 配对码 / 透明横幅……）
 - `docs/adr/0001-extension-relay-over-remote-debugging.md` — 为什么用扩展中继而非 CDP 远程调试通道
 - `docs/adr/0002-inherit-engine-via-frozen-upstream-packages.md` — 为什么引擎来自冻结维护的 annot-jx 包（含 D17 修订）
