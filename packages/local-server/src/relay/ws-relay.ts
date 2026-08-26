@@ -1,17 +1,17 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { Server as HttpServer, IncomingMessage } from "node:http";
-import { WebSocket, WebSocketServer } from "ws";
 import {
   ClientMessageSchema,
   HandshakeClientSchema,
   PROTOCOL_VERSION,
   SERVER_VERSION,
-  ToolRequestSchema,
-  safeParse,
   type ToolName,
+  ToolRequestSchema,
   type ToolResponse,
+  safeParse,
 } from "@jx-baa/protocol";
+import { WebSocket, WebSocketServer } from "ws";
 
 export interface RelayAuth {
   readonly token: string | null;

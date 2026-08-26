@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "ignore": ["**/dist/**", "**/node_modules/**", "**/data/**"]
+    "ignore": ["**/dist/**", "**/node_modules/**", "**/data/**", ".temp/**"]
   },
   "formatter": {
     "enabled": false

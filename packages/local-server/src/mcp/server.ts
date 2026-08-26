@@ -1,7 +1,7 @@
+import { TOOL_CATALOG, TOOL_NAMES } from "@jx-baa/protocol";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { z } from "zod";
-import { TOOL_CATALOG, TOOL_NAMES } from "@jx-baa/protocol";
 import type { WsRelay } from "../relay/ws-relay";
 import type { SessionLog } from "../store/session-log";
 import { dispatchTool } from "../tools/dispatch";

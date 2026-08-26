@@ -30,15 +30,15 @@ jx-baa（**B**rowser **A**utomation **A**ssistant）是一个自动化操作浏�
 |---|---|
 | `packages/protocol` | zod 消息 schema，各端共享 |
 | `packages/local-server` | WS relay（配对码握手）、资产上传、会话文件日志、MCP stdio 八个 `browser_*` 工具 |
-| `packages/extension` | 薄 MV3 扩展：SW 保活连接（<30s 心跳）；今日已通 native-tab 工具，chrome.debugger 内核随后 |
+| `packages/extension` | 薄 MV3 扩展：chrome.debugger 内核（长驻会话、可信输入、快照、全页截图、console/network 观察、DevTools 降级）+ SW 保活连接（<30s 心跳） |
 | `packages/workbench` | 人用 UI（当前占位；annot-jx 引擎依赖在 M2 落地，见 `docs/adr/0002`） |
 
 ## 里程碑
 
 | 里程碑 | 范围 |
 |---|---|
-| M0（当前） | monorepo 骨架、relay+配对、MCP stdio 八工具（`tabs`/`navigate`/`screenshot` 已可用；内核工具返回结构化 `NOT_IMPLEMENTED`）、扩展连通、工作台占位 |
-| M1 | chrome.debugger 内核：可信输入、aria 快照、全页截图、网络观察；DevTools 打开期自动降级 |
+| M0（已完成） | monorepo 骨架、relay+配对、MCP stdio 八工具、扩展连通、工作台占位 |
+| M1（当前，已完成内核落地） | chrome.debugger 内核：可信输入、aria 快照、全页截图、网络/console 观察、DevTools 打开期自动降级只读；e2e 全链路绿（Playwright 加载 dist → 配对 → navigate→snapshot→click→type→screenshot(fullPage)） |
 | M2 | 引擎继承：自 annot-jx packaging-only 发布 `annot-jx-core/-editor/-render`，工作台标注画布 |
 | M3 | 共驾会话一等实体；SVG/PNG 导出 |
 
@@ -49,8 +49,9 @@ pnpm install
 pnpm typecheck                      # 全部包
 pnpm build                          # 全部包
 
+pnpm --filter @jx-baa/extension test       # 内核单元测试（vitest）
+pnpm --filter @jx-baa/extension e2e        # 全链路 e2e：加载 dist 的 Chromium ⇄ relay ⇄ MCP stdio
 pnpm --filter @jx-baa/local-server dev     # 启动 relay（打印配对码）
-pnpm --filter @jx-baa/extension build      # dist/ → chrome://extensions 加载
 pnpm --filter @jx-baa/workbench dev        # 占位 UI
 ```
 

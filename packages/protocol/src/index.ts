@@ -75,16 +75,24 @@ export const ClickParamsSchema = z
   .passthrough();
 
 export const TypeParamsSchema = z
-  .object({ text: z.string(), elementId: z.string().optional(), submit: z.boolean().optional() })
+  .object({
+    text: z.string(),
+    elementId: z.string().optional(),
+    submit: z.boolean().optional(),
+    /** Append to the current value instead of replacing it (default: replace). */
+    append: z.boolean().optional(),
+  })
   .passthrough();
+export type TypeParams = z.infer<typeof TypeParamsSchema>;
 
 export const ScreenshotParamsSchema = z
   .object({ fullPage: z.boolean().optional(), elementId: z.string().optional() })
   .passthrough();
+export type ScreenshotParams = z.infer<typeof ScreenshotParamsSchema>;
 
-export const ConsoleMessagesParamsSchema = z.object({}).passthrough();
+export const ConsoleMessagesParamsSchema = z.object({ limit: z.number().int().positive().max(500).optional() }).passthrough();
 
-export const NetworkLogParamsSchema = z.object({}).passthrough();
+export const NetworkLogParamsSchema = z.object({ limit: z.number().int().positive().max(500).optional() }).passthrough();
 
 export const TabsActionSchema = z.enum(["list", "select", "new", "close"]);
 export const TabsParamsSchema = z.object({
@@ -93,6 +101,63 @@ export const TabsParamsSchema = z.object({
   url: z.string().optional(),
 });
 export type TabsParams = z.infer<typeof TabsParamsSchema>;
+
+// --- shared kernel result shapes (payloads ride inside tool_res.result) ------
+
+/** One interactive element from browser_snapshot. bbox = [x, y, w, h] CSS px, document coordinates. */
+export const SnapshotElementSchema = z.object({
+  id: z.string(),
+  role: z.string(),
+  name: z.string(),
+  tag: z.string(),
+  bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  editable: z.boolean().optional(),
+  value: z.string().optional(),
+  disabled: z.boolean().optional(),
+});
+export type SnapshotElement = z.infer<typeof SnapshotElementSchema>;
+
+export const SnapshotResultSchema = z.object({
+  tabId: z.number(),
+  url: z.string(),
+  title: z.string().nullable(),
+  /** "kernel" = chrome.debugger attached; "degraded:<reason>" = read-only content-script mode. */
+  mode: z.string(),
+  /** Compressed text outline; interactive elements are referenced as `#<id>`. */
+  tree: z.string(),
+  elements: z.array(SnapshotElementSchema),
+});
+export type SnapshotResult = z.infer<typeof SnapshotResultSchema>;
+
+export const ConsoleEntrySchema = z.object({
+  ts: z.number(),
+  level: z.string(),
+  text: z.string(),
+});
+export type ConsoleEntry = z.infer<typeof ConsoleEntrySchema>;
+
+export const ConsoleMessagesResultSchema = z.object({
+  tabId: z.number(),
+  messages: z.array(ConsoleEntrySchema),
+});
+export type ConsoleMessagesResult = z.infer<typeof ConsoleMessagesResultSchema>;
+
+export const NetworkRequestSchema = z.object({
+  requestId: z.string(),
+  method: z.string(),
+  url: z.string(),
+  status: z.number().nullable().optional(),
+  mimeType: z.string().optional(),
+  error: z.string().optional(),
+  ts: z.number(),
+});
+export type NetworkRequestEntry = z.infer<typeof NetworkRequestSchema>;
+
+export const NetworkLogResultSchema = z.object({
+  tabId: z.number(),
+  requests: z.array(NetworkRequestSchema),
+});
+export type NetworkLogResult = z.infer<typeof NetworkLogResultSchema>;
 
 /**
  * Single source of truth for tool descriptions + param shapes.
@@ -105,27 +170,29 @@ export const TOOL_CATALOG = {
     params: NavigateParamsSchema,
   },
   browser_snapshot: {
-    description: "Read an accessibility-tree snapshot of the active page. (Kernel milestone.)",
+    description:
+      "Snapshot the active page: compressed text tree + interactive element index (use #ids with click/type).",
     params: SnapshotParamsSchema,
   },
   browser_click: {
-    description: "Click a page element by id or coordinates. (Kernel milestone.)",
+    description: "Click an element by snapshot id (#id) or at viewport coordinates. Trusted input via chrome.debugger.",
     params: ClickParamsSchema,
   },
   browser_type: {
-    description: "Type text into a page element. (Kernel milestone.)",
+    description:
+      "Type text into an element by snapshot id (replaces its value; append=true keeps it). submit=true presses Enter afterwards.",
     params: TypeParamsSchema,
   },
   browser_screenshot: {
-    description: "Capture a screenshot (viewport today; full-page/element lands with the kernel).",
+    description: "Capture the viewport or the full page (fullPage=true) of the active tab as a PNG asset.",
     params: ScreenshotParamsSchema,
   },
   browser_console_messages: {
-    description: "Read recent console messages of the active page. (Kernel milestone.)",
+    description: "Read recent console messages captured from the active page (newest last).",
     params: ConsoleMessagesParamsSchema,
   },
   browser_network_log: {
-    description: "Read observed network requests for the active page. (Kernel milestone.)",
+    description: "Read observed network requests for the active page (newest last).",
     params: NetworkLogParamsSchema,
   },
   browser_tabs: {

@@ -2,14 +2,23 @@ import {
   HandshakeServerSchema,
   PROTOCOL_VERSION,
   ServerMessageSchema,
-  safeParse,
+  type ToolName,
   type ToolRequest,
+  safeParse,
 } from "@jx-baa/protocol";
-import { executeNative, wrapResponse } from "./native-tools";
+import { httpAdminBase } from "./assets";
+import { type NativeResult, wrapResponse } from "./kernel-tools";
 
 export type RelayState = "idle" | "connecting" | "connected" | "error";
 
 export const DEFAULT_SERVER_URL = "ws://127.0.0.1:8944";
+
+/** Executes one tool call; httpBase is the paired server's HTTP admin origin. */
+export type ToolHandler = (
+  tool: ToolName,
+  params: Record<string, unknown>,
+  httpBase: string,
+) => Promise<NativeResult>;
 
 // --- chrome.storage helpers -------------------------------------------------
 
@@ -43,7 +52,13 @@ export class RelayClient {
   private status: RelayState = "idle";
   private detail = "not started";
 
-  constructor(private readonly log: (msg: string) => void = () => {}) {}
+  constructor(
+    private readonly deps: { log?: (msg: string) => void; handle: ToolHandler },
+  ) {}
+
+  get log(): (msg: string) => void {
+    return this.deps.log ?? (() => {});
+  }
 
   snapshot(): { status: RelayState; detail: string } {
     return { status: this.status, detail: this.detail };
@@ -94,10 +109,20 @@ export class RelayClient {
         this.setStatus("error", error instanceof Error ? error.message : String(error));
       }
       if (!this.running) break;
-      await sleep(delayMs);
+      await this.interruptibleSleep(delayMs, genAtStart);
       delayMs = this.generation !== genAtStart ? 1000 : Math.min(Math.max(delayMs, 1000) * 2, 15_000);
     }
     this.setStatus("idle", "stopped");
+  }
+
+  /** Backoff that ends immediately when kick()/disconnect() bumps the generation. */
+  private async interruptibleSleep(ms: number, genAtStart: number): Promise<void> {
+    const step = 100;
+    let waited = 0;
+    while (waited < ms && this.running && this.generation === genAtStart) {
+      await sleep(Math.min(step, ms - waited));
+      waited += step;
+    }
   }
 
   private async session(): Promise<void> {
@@ -186,10 +211,12 @@ export class RelayClient {
     if (m.type === "pong") return;
 
     const req: ToolRequest = m;
-    const httpUrl = httpAdminBase(ws.url);
-    const outcome = await executeNative(req.tool, req.params, (name, dataUrl) =>
-      uploadAsset(httpUrl, name, dataUrl),
-    );
+    let outcome: NativeResult;
+    try {
+      outcome = await this.deps.handle(req.tool, req.params, httpAdminBase(ws.url));
+    } catch (error) {
+      outcome = { error: { code: "TOOL_FAILED", message: error instanceof Error ? error.message : String(error) } };
+    }
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(wrapResponse(req.id, outcome)));
     }
@@ -261,27 +288,4 @@ function pumpMessages(ws: WebSocket, onEach: (rawJson: string) => void): Promise
     ws.addEventListener("close", finish);
     ws.addEventListener("error", finish);
   });
-}
-
-function httpAdminBase(wsUrl: string): string {
-  try {
-    const u = new URL(wsUrl);
-    u.protocol = u.protocol === "wss:" ? "https:" : "http:";
-    return u.origin;
-  } catch {
-    return "http://127.0.0.1:8944";
-  }
-}
-
-async function uploadAsset(base: string, name: string, dataUrl: string): Promise<string> {
-  const response = await fetch(`${base}/api/assets`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name, dataUrl }),
-  });
-  const body = (await response.json()) as { ok: boolean; path?: string; error?: string };
-  if (!response.ok || !body.ok || typeof body.path !== "string") {
-    throw new Error(body.error ?? `asset upload failed (${response.status})`);
-  }
-  return body.path;
 }

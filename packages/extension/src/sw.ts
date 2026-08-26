@@ -1,11 +1,29 @@
+import { KernelSession } from "./kernel/kernel-session";
+import { httpAdminBase, uploadAsset } from "./lib/assets";
+import { executeTool } from "./lib/kernel-tools";
 import { RelayClient, storageSet } from "./lib/relay-client";
 
-const client = new RelayClient((msg) => console.log("[jx-baa]", msg));
+// Kernel event listeners (debugger onDetach/onEvent, tabs.onRemoved) must be
+// registered synchronously at SW top-level — MV3 wake/restart rule.
+const kernel = new KernelSession((msg) => console.log(`[jx-baa] ${msg}`));
+kernel.install();
 
-// Top-level synchronous registration is mandatory so events wake the SW reliably.
+const client = new RelayClient({
+  log: (msg) => console.log(`[jx-baa] ${msg}`),
+  // The third argument is already the HTTP admin base (derived from ws.url).
+  handle: async (tool, params, httpBase) =>
+    executeTool(tool, params, {
+      kernel,
+      uploadAsset: (name, dataUrl) => uploadAsset(httpBase, name, dataUrl),
+    }),
+});
+
+client.start();
+
+// Warm-start hooks: start() is idempotent, these only speed up the first
+// connection after install / browser launch.
 chrome.runtime.onInstalled.addListener(() => client.start());
 chrome.runtime.onStartup.addListener(() => client.start());
-client.start();
 
 type RuntimeMessage = { kind?: string; serverUrl?: string; code?: string };
 
@@ -25,6 +43,8 @@ chrome.runtime.onMessage.addListener((raw: unknown, _sender, sendResponse) => {
     }
     case "DISCONNECT": {
       client.disconnect();
+      // Kill switch: give every debugger session back to the user.
+      void kernel.detachAll();
       sendResponse(client.snapshot());
       return false;
     }

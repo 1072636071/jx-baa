@@ -11,6 +11,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         sw: r("./src/sw.ts"),
+        content: r("./src/content/index.ts"),
         popup: r("./popup.html"),
       },
       output: {

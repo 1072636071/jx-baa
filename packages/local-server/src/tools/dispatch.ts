@@ -1,7 +1,5 @@
 import {
-  PROTOCOL_VERSION,
   TOOL_CATALOG,
-  notImplemented,
   type ToolError,
   type ToolName,
   type ToolResponse,
@@ -9,18 +7,15 @@ import {
 import type { WsRelay } from "../relay/ws-relay";
 import type { SessionLog } from "../store/session-log";
 
-/** Tools executable natively by the extension SW today; the rest wait for the kernel (M1). */
-const LIVE_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>([
-  "browser_navigate",
-  "browser_screenshot",
-  "browser_tabs",
-]);
-
 export interface DispatchResult {
   result?: unknown;
   error?: ToolError;
 }
 
+/**
+ * Every tool is implemented by the bridge extension since the M1 kernel
+ * milestone; the server validates, journals, and forwards.
+ */
 export async function dispatchTool(
   relay: WsRelay,
   session: SessionLog,
@@ -35,12 +30,7 @@ export async function dispatchTool(
 
   await session.event("tool_call", { tool, params });
 
-  let response: ToolResponse;
-  if (!LIVE_TOOLS.has(tool)) {
-    response = { v: PROTOCOL_VERSION, type: "tool_res", id: "local", ok: false, error: notImplemented(tool) };
-  } else {
-    response = await relay.callTool(tool, params);
-  }
+  const response: ToolResponse = await relay.callTool(tool, params);
 
   await session.event("tool_result", {
     tool,

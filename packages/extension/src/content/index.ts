@@ -1,0 +1,449 @@
+import { computeAccessibleName } from "dom-accessibility-api";
+import { type CsElement, type CsRequest, type CsResponse, DEFAULT_MAX_ELEMENTS } from "../lib/cs-protocol";
+
+/**
+ * jx-baa content script — the kernel's eyes inside the page (isolated world).
+ * Owns semantic indexing (role/name/bbox per memorial 004-D9), element
+ * location for trusted-input handoff, and focus/clear preparation. Read-only
+ * by design: it never synthesizes clicks; typing value changes are limited to
+ * clearing fields before the kernel inserts text via Input.insertText.
+ */
+
+const INTERACTIVE_SELECTOR = [
+  "a[href]",
+  "button",
+  "input:not([type='hidden'])",
+  "textarea",
+  "select",
+  "summary",
+  "[contenteditable='true']",
+  "[contenteditable='']",
+  "[onclick]",
+  "[role='button']",
+  "[role='link']",
+  "[role='checkbox']",
+  "[role='radio']",
+  "[role='menuitem']",
+  "[role='tab']",
+  "[role='switch']",
+  "[role='option']",
+  "[role='textbox']",
+  "[role='searchbox']",
+  "[role='combobox']",
+  "[role='slider']",
+  "[role='spinbutton']",
+  "[role='treeitem']",
+].join(",");
+
+const SKIP_TAGS = new Set(["script", "style", "noscript", "template", "head", "meta", "link", "title"]);
+
+const MAX_TREE_LINES = 220;
+const MAX_TREE_CHARS = 12_000;
+const MAX_NAME_CHARS = 120;
+const MAX_VALUE_CHARS = 200;
+
+// ---------------------------------------------------------------------------
+// Message plumbing
+// ---------------------------------------------------------------------------
+
+chrome.runtime.onMessage.addListener((raw: unknown, _sender, sendResponse): boolean => {
+  const req = raw as CsRequest | null;
+  if (!req || req.kind !== "jx-baa-cs") return false;
+  void handle(req)
+    .then(sendResponse)
+    .catch((error: unknown) => {
+      sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) } satisfies CsResponse);
+    });
+  return true; // async response
+});
+
+async function handle(req: CsRequest): Promise<CsResponse> {
+  switch (req.action) {
+    case "ping":
+      return { ok: true };
+    case "index":
+      return indexPage(req.maxElements ?? DEFAULT_MAX_ELEMENTS);
+    case "locate":
+      return locate(req.elementId);
+    case "focus":
+      return prepareFocus(req.elementId, req.mode ?? "clear");
+    default:
+      return { ok: false, error: "unknown action" };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Index
+// ---------------------------------------------------------------------------
+
+function indexPage(maxElements: number): CsResponse & { ok: true } {
+  const candidates = collectCandidates();
+  const elements: CsElement[] = [];
+  candidates.slice(0, maxElements).forEach((el, i) => {
+    elements.push(toCsElement(`e${i}`, el));
+  });
+  return {
+    ok: true,
+    url: location.href,
+    title: document.title || null,
+    tree: buildTree(elements),
+    elements,
+  };
+}
+
+function collectCandidates(): HTMLElement[] {
+  const all = Array.from(document.body?.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR) ?? []);
+  const visible = all.filter(isVisible);
+  // Keep the outermost of nested interactive elements (a span[role=button]
+  // inside a button adds noise, not information).
+  const kept: HTMLElement[] = [];
+  const shadowed = new Set<Element>();
+  for (const el of visible) {
+    if (shadowed.has(el)) continue;
+    kept.push(el);
+    for (const other of all) {
+      if (other !== el && el.contains(other)) shadowed.add(other);
+    }
+  }
+  return kept;
+}
+
+function isVisible(el: HTMLElement): boolean {
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 && rect.height <= 0) return false;
+  const style = getComputedStyle(el);
+  return style.display !== "none" && style.visibility !== "hidden";
+}
+
+function toCsElement(id: string, el: HTMLElement): CsElement {
+  const rect = el.getBoundingClientRect();
+  const docX = rect.x + window.scrollX;
+  const docY = rect.y + window.scrollY;
+  const editable =
+    el.tagName === "INPUT" ||
+    el.tagName === "TEXTAREA" ||
+    el.getAttribute("contenteditable") === "true" ||
+    el.getAttribute("contenteditable") === "";
+  const base: CsElement = {
+    id,
+    role: roleOf(el),
+    name: truncate(accessibleNameOf(el), MAX_NAME_CHARS),
+    tag: el.tagName.toLowerCase(),
+    bbox: [Math.round(docX), Math.round(docY), Math.round(rect.width), Math.round(rect.height)],
+    editable,
+  };
+  const value = elementValue(el);
+  if (value !== null) base.value = value;
+  const disabled = (el as HTMLButtonElement).disabled === true || el.getAttribute("aria-disabled") === "true";
+  if (disabled) base.disabled = true;
+  return base;
+}
+
+function accessibleNameOf(el: HTMLElement): string {
+  try {
+    const computed = computeAccessibleName(el);
+    if (computed && computed.trim().length > 0) return computed.trim();
+  } catch {
+    // dom-accessibility-api throws on exotic nodes; fall through.
+  }
+  const explicit =
+    el.getAttribute("aria-label") ??
+    el.getAttribute("alt") ??
+    el.getAttribute("placeholder") ??
+    el.getAttribute("title");
+  if (explicit && explicit.trim().length > 0) return explicit.trim();
+  const own = ownText(el);
+  return own;
+}
+
+function ownText(el: HTMLElement): string {
+  let text = "";
+  for (const node of el.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE) text += node.textContent ?? "";
+  }
+  return collapse(text);
+}
+
+function collapse(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function elementValue(el: HTMLElement): string | null {
+  if (el instanceof HTMLInputElement) {
+    if (el.type === "checkbox" || el.type === "radio") return el.checked ? "checked" : "unchecked";
+    return el.value.length > 0 ? truncate(collapse(el.value), MAX_VALUE_CHARS) : null;
+  }
+  if (el instanceof HTMLTextAreaElement) {
+    return el.value.length > 0 ? truncate(collapse(el.value), MAX_VALUE_CHARS) : null;
+  }
+  if (el.isContentEditable) {
+    return collapse(el.textContent ?? "").length > 0 ? truncate(collapse(el.textContent ?? ""), MAX_VALUE_CHARS) : null;
+  }
+  return null;
+}
+
+function roleOf(el: HTMLElement): string {
+  const explicit = el.getAttribute("role");
+  if (explicit) return explicit.split(/\s+/)[0];
+  const tag = el.tagName.toLowerCase();
+  switch (tag) {
+    case "a":
+      return el.hasAttribute("href") ? "link" : "generic";
+    case "button":
+    case "summary":
+      return "button";
+    case "input": {
+      const type = (el as HTMLInputElement).type;
+      if (type === "checkbox") return "checkbox";
+      if (type === "radio") return "radio";
+      if (type === "range") return "slider";
+      if (type === "number") return "spinbutton";
+      if (type === "submit" || type === "reset" || type === "button" || type === "image") return "button";
+      return "textbox";
+    }
+    case "textarea":
+      return "textbox";
+    case "select":
+      return (el as HTMLSelectElement).multiple || (el as HTMLSelectElement).size > 1 ? "listbox" : "combobox";
+    default:
+      if (el.isContentEditable) return "textbox";
+      return tag;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Compressed text tree
+// ---------------------------------------------------------------------------
+
+function buildTree(elements: CsElement[]): string {
+  const byNode = new Map<Node, CsElement>();
+  // Re-derive the candidate order used in indexPage() so tree lines can carry `#id`.
+  const candidates = collectCandidates();
+  candidates.forEach((el, i) => {
+    if (i < elements.length) byNode.set(el, elements[i]);
+  });
+
+  const lines: string[] = [];
+  let chars = 0;
+
+  const push = (depth: number, text: string): boolean => {
+    if (lines.length >= MAX_TREE_LINES || chars >= MAX_TREE_CHARS) return false;
+    const line = `${"  ".repeat(depth)}${text}`;
+    lines.push(line);
+    chars += line.length;
+    return true;
+  };
+
+  const walk = (node: Node, depth: number): void => {
+    if (depth > 14 || lines.length >= MAX_TREE_LINES || chars >= MAX_TREE_CHARS) return;
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = collapse(node.textContent ?? "");
+      // Keep anything readable plus short numerics ("1") that carry state.
+      if (text.length > 1 || /\d/.test(text)) push(depth, text.slice(0, 160));
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const el = node as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+    if (SKIP_TAGS.has(tag)) return;
+
+    const marker = byNode.has(el) ? ` #${byNode.get(el)?.id}` : "";
+
+    // Landmarks and headings first.
+    const heading = /^h([1-6])$/.exec(tag);
+    if (heading) {
+      push(depth, `[h${heading[1]}] ${collapse(el.textContent ?? "").slice(0, 160)}${marker}`);
+      return;
+    }
+    const landmark = landmarkLabel(el);
+    let bodyDepth = depth;
+    if (landmark) {
+      push(depth, `[${landmark}]`);
+      bodyDepth = depth + 1;
+    }
+    if (tag === "svg") {
+      push(bodyDepth, `[svg]${marker}`);
+      return;
+    }
+
+    const role = byNode.get(el)?.role;
+    if (byNode.has(el)) {
+      const csEl = byNode.get(el) as CsElement;
+      const bits = [`[${csEl.role}]`, csEl.name];
+      if (csEl.value) bits.push(`= ${csEl.value}`);
+      if (csEl.disabled) bits.push("(disabled)");
+      push(depth, `${bits.filter((b) => b.length > 0).join(" ")}${marker}`);
+      // Don't descend into leaf controls except selects/options.
+      if (["textbox", "button", "link", "checkbox", "radio", "slider", "combobox"].includes(role ?? "")) {
+        if (role !== "combobox") return;
+      }
+    }
+
+    if (tag === "p" || tag === "blockquote" || tag === "li" || tag === "figcaption" || tag === "label" || tag === "dt" || tag === "dd") {
+      const text = collapse(el.textContent ?? "");
+      if (text.length > 1) push(depth, text.slice(0, 160));
+      return;
+    }
+
+    for (const child of el.childNodes) walk(child, bodyDepth);
+  };
+
+  if (document.body) {
+    const startDepth = landmarkLabel(document.body) ? 1 : 0;
+    for (const child of document.body.childNodes) walk(child, startDepth);
+  }
+  return lines.join("\n");
+}
+
+function landmarkLabel(el: HTMLElement): string | null {
+  const explicit = el.getAttribute("role");
+  if (explicit && ["main", "navigation", "banner", "contentinfo", "complementary", "region", "form", "search", "alert", "dialog"].includes(explicit)) {
+    return explicit;
+  }
+  switch (el.tagName.toLowerCase()) {
+    case "main":
+      return "main";
+    case "nav":
+      return "navigation";
+    case "header":
+      return closestLandmarkFree(el) ? null : "banner";
+    case "footer":
+      return closestLandmarkFree(el) ? null : "contentinfo";
+    case "aside":
+      return "complementary";
+    case "dialog":
+      return "dialog";
+    default:
+      return null;
+  }
+}
+
+/** header/footer only count as landmarks outside sectioning ancestors. */
+function closestLandmarkFree(el: HTMLElement): boolean {
+  let cur: HTMLElement | null = el.parentElement;
+  while (cur) {
+    const tag = cur.tagName.toLowerCase();
+    if (tag === "main" || tag === "article" || tag === "section" || tag === "aside" || tag === "nav") return true;
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Locate / focus
+// ---------------------------------------------------------------------------
+
+async function locate(elementId: string): Promise<CsResponse> {
+  const el = resolveById(elementId);
+  if (!el) return { ok: false, error: `element ${elementId} not found on the current page` };
+  el.scrollIntoView({ block: "center", inline: "center" });
+  await nextFrame();
+  await nextFrame(); // second frame lets smooth layouts settle
+  const rect = el.getBoundingClientRect();
+  const docRect = {
+    x: Math.round(rect.x + window.scrollX),
+    y: Math.round(rect.y + window.scrollY),
+    w: Math.round(rect.width),
+    h: Math.round(rect.height),
+  };
+  const center = viewportCenter(el);
+  return {
+    ok: true,
+    docRect,
+    center,
+    role: roleOf(el),
+    name: truncate(accessibleNameOf(el), MAX_NAME_CHARS),
+    editable:
+      el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable,
+  };
+}
+
+function viewportCenter(el: HTMLElement): [number, number] {
+  const rect = el.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  return [
+    Math.round(Math.min(Math.max(rect.x + rect.width / 2, 1), vw - 1)),
+    Math.round(Math.min(Math.max(rect.y + rect.height / 2, 1), vh - 1)),
+  ];
+}
+
+function resolveById(elementId: string): HTMLElement | null {
+  const index = Number.parseInt(/^e(\d+)$/.exec(elementId)?.[1] ?? "", 10);
+  if (!Number.isInteger(index) || index < 0) return null;
+  const candidates = collectCandidates();
+  return candidates[index] ?? null;
+}
+
+async function prepareFocus(elementId: string | undefined, mode: "clear" | "append"): Promise<CsResponse> {
+  const el = (elementId ? resolveById(elementId) : (document.activeElement as HTMLElement | null)) ?? null;
+  if (!el) return { ok: false, error: elementId ? `element ${elementId} not found` : "no focused element" };
+  el.scrollIntoView({ block: "center" });
+  el.focus();
+  await nextFrame();
+
+  let cleared = false;
+  if (mode === "clear") cleared = clearValue(el);
+  else moveCaretToEnd(el);
+
+  return {
+    ok: true,
+    tag: el.tagName.toLowerCase(),
+    role: roleOf(el),
+    editable: el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable,
+    cleared,
+  };
+}
+
+/**
+ * Empty a field and notify frameworks. Uses the native value setter so
+ * React/Vue controlled inputs observe the change, then dispatches a bubbling
+ * InputEvent. The subsequent text arrives via CDP Input.insertText (trusted).
+ */
+function clearValue(el: HTMLElement): boolean {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    const proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    setter?.call(el, "");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return el.value.length === 0;
+  }
+  if (el.isContentEditable) {
+    const sel = window.getSelection();
+    if (!sel) return false;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.execCommand("delete");
+    el.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    return collapse(el.textContent ?? "").length === 0;
+  }
+  return false;
+}
+
+function moveCaretToEnd(el: HTMLElement): void {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    const end = el.value.length;
+    el.setSelectionRange(end, end);
+    return;
+  }
+  if (el.isContentEditable) {
+    const sel = window.getSelection();
+    if (!sel) return;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+}
+
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
