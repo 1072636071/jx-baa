@@ -1,6 +1,6 @@
 # PRD — M1 chrome.debugger kernel
 
-Status: ready-for-agent
+Status: resolved（M1 内核实现已完成并交付，见 `issues/01-m1-kernel-implementation.md`）
 Created: 2026-08-26
 Source of truth: memorial 004 (`../annot-jx/docs/memorial/004-chrome-extension-mcp-browser-ops/context.md`, decisions D9/D10/D12/D16) + investigation ticket `001-extension-kernel-feasibility.md`. This PRD only pins the M1 slice.
 
