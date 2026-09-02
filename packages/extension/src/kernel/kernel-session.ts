@@ -1,4 +1,5 @@
 import type { ToolError } from "@jx-baa/protocol";
+import type { BannerState } from "../lib/cs-protocol";
 import { classifyAttachError, classifyDetach } from "./detach";
 import { ConsoleEventLog, NetworkEventLog, OBSERVATION_CAP } from "./observation-logs";
 
@@ -18,11 +19,17 @@ interface TabKernelRecord {
   attached: boolean;
   /** User closed the transparency banner — never auto re-attach this tab. */
   optedOut: boolean;
+  /**
+   * User temporarily took over the page via the banner. Soft state: the tab is
+   * fully detached (DevTools usable) but `resume` re-attaches. Outranks
+   * degraded; is outranked by optedOut.
+   */
+  paused: boolean;
   /** Read-only degradation cause; cleared once attaching works again. */
   degradedReason?: "devtools" | "unattachable";
 }
 
-const EMPTY_RECORD: TabKernelRecord = { attached: false, optedOut: false };
+const EMPTY_RECORD: TabKernelRecord = { attached: false, optedOut: false, paused: false };
 
 const CDP_VERSION = "1.3";
 /** While DevTools holds a tab, re-attach attempts are throttled to this interval. */
@@ -48,13 +55,17 @@ export class KernelSession {
   readonly log: (msg: string) => void;
   /** Fired when a human arbitrates (e.g. closed the transparency banner). */
   private readonly onIntervention?: (reason: "user-opted-out", tabId: number) => void;
+  /** Fired after any UI-relevant state change so the SW can refresh the banner. */
+  private readonly onStateChange?: (tabId: number) => void;
 
   constructor(
     log: (msg: string) => void = () => {},
     onIntervention?: (reason: "user-opted-out", tabId: number) => void,
+    onStateChange?: (tabId: number) => void,
   ) {
     this.log = log;
     this.onIntervention = onIntervention;
+    this.onStateChange = onStateChange;
   }
 
   /**
@@ -84,6 +95,13 @@ export class KernelSession {
         "Ask them to allow debugging again (reload the page or reconnect via the popup); never force it.",
       );
     }
+    if (record.paused) {
+      throw kernelError(
+        "WAITING_FOR_HUMAN",
+        "该标签页已被用户手动接管，agent 已暂停操作。",
+        "等待用户点击横幅上的「恢复共驾」后自动继续，请不要强制重连。",
+      );
+    }
     if (record.attached && record.degradedReason === undefined) return;
 
     if (record.degradedReason !== undefined) {
@@ -106,6 +124,63 @@ export class KernelSession {
     record.degradedReason = undefined;
     await this.saveRecord(tabId, record);
     await this.enableDomains(tabId);
+    // Let the SW reflect the live session in the page's transparency banner.
+    this.onStateChange?.(tabId);
+  }
+
+  /**
+   * User triggers the banner's「人工接管」: fully detach and mark the tab paused.
+   * The next `ensureAttached` returns WAITING_FOR_HUMAN until `resume`.
+   */
+  async takeOver(tabId: number): Promise<void> {
+    const record = await this.recordFor(tabId);
+    if (record.optedOut) return; // permanent exit wins; nothing to take over
+    record.paused = true;
+    record.attached = false;
+    record.degradedReason = undefined;
+    await this.saveRecord(tabId, record);
+    // Fully release the debugger so the human can use DevTools freely.
+    try {
+      await chrome.debugger.detach({ tabId });
+    } catch {
+      // Not attached (or already gone) — fine.
+    }
+    this.log(`tab ${tabId}: user took over — pausing (WAITING_FOR_HUMAN)`);
+    this.onStateChange?.(tabId);
+  }
+
+  /** User clicks the banner's「恢复共驾」: clear paused and re-attach. */
+  async resume(tabId: number): Promise<void> {
+    const record = await this.recordFor(tabId);
+    if (record.optedOut) return; // paused cannot be resumed after a permanent opt-out
+    record.paused = false;
+    await this.saveRecord(tabId, record);
+    await this.ensureAttached(tabId);
+    this.log(`tab ${tabId}: co-driving resumed`);
+  }
+
+  /** User clicks the banner's ✕: permanent opt-out, never re-attach. */
+  async optOut(tabId: number): Promise<void> {
+    const record = await this.recordFor(tabId);
+    record.optedOut = true;
+    record.attached = false;
+    record.paused = false;
+    record.degradedReason = undefined;
+    await this.saveRecord(tabId, record);
+    try {
+      await chrome.debugger.detach({ tabId });
+    } catch {
+      // Not attached — fine.
+    }
+    this.log(`tab ${tabId}: user chose permanent opt-out`);
+    this.onIntervention?.("user-opted-out", tabId);
+    this.onStateChange?.(tabId);
+  }
+
+  /** Snapshot of the UI-relevant state for the transparency banner. */
+  async uiState(tabId: number): Promise<BannerState> {
+    const record = await this.recordFor(tabId);
+    return { attached: record.attached, paused: record.paused, optedOut: record.optedOut };
   }
 
   /**
@@ -172,8 +247,9 @@ export class KernelSession {
   /** Human-readable mode label used in tool results. */
   async modeLabel(tabId: number): Promise<string> {
     const record = await this.recordFor(tabId);
-    if (record.attached && record.degradedReason === undefined) return "kernel";
     if (record.optedOut) return "user-detached";
+    if (record.paused) return "paused";
+    if (record.attached && record.degradedReason === undefined) return "kernel";
     if (record.degradedReason) return `degraded:${record.degradedReason}`;
     return "detached";
   }
@@ -277,6 +353,12 @@ export class KernelSession {
 
     const record = await this.recordFor(tabId);
     record.attached = false;
+    if (record.paused) {
+      // A detach while paused (e.g. a competing tool) must not degrade or
+      // auto-reattach — the human is in control until they click resume.
+      await this.saveRecord(tabId, record);
+      return;
+    }
     if (kind === "user-opted-out") {
       // The user closed the transparency banner: they opted out. Persist the
       // veto (storage.session) so a later SW restart cannot silently re-attach.
@@ -284,6 +366,7 @@ export class KernelSession {
       record.degradedReason = undefined;
       this.log(`tab ${tabId}: user closed the transparency banner — staying detached`);
       this.onIntervention?.("user-opted-out", tabId);
+      this.onStateChange?.(tabId);
     } else {
       // DevTools contention (or another transient detach): PRD asks for one
       // quick automatic retry before settling into degraded read-only mode.
@@ -300,7 +383,7 @@ export class KernelSession {
     setTimeout(() => {
       void this.recordFor(tabId)
         .then(async (record) => {
-          if (record.attached || record.optedOut || !record.degradedReason) return;
+          if (record.attached || record.optedOut || record.paused || !record.degradedReason) return;
           try {
             await this.ensureAttached(tabId);
             const fresh = await this.recordFor(tabId);
@@ -413,7 +496,7 @@ export class KernelSession {
     if (cached) return cached;
     const key = `kernel:${tabId}`;
     const saved = await chrome.storage.session.get([key]);
-    const record = (saved[key] as TabKernelRecord | undefined) ?? EMPTY_RECORD;
+    const record = (saved[key] as TabKernelRecord | undefined) ?? { ...EMPTY_RECORD };
     this.records.set(tabId, record);
     return record;
   }
@@ -421,7 +504,7 @@ export class KernelSession {
   private async saveRecord(tabId: number, record: TabKernelRecord): Promise<void> {
     this.records.set(tabId, record);
     const key = `kernel:${tabId}`;
-    if (record.attached || record.optedOut || record.degradedReason) {
+    if (record.attached || record.optedOut || record.paused || record.degradedReason) {
       await chrome.storage.session.set({ [key]: record }).catch(() => {});
     } else {
       await chrome.storage.session.remove(key).catch(() => {});

@@ -1,6 +1,6 @@
 # 人工接管端到端核心链路
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 无——可立即开始
 
@@ -20,3 +20,9 @@
 ## 评论
 
 用户批准拆解（2 片），本工单为追踪弹核心链路。
+
+<!-- implementation -->
+2026-09-03 实现：新建透明横幅 UI（✕ 永久退出 + 人工接管/恢复共驾，`content/index.ts` 注入，`data-jx-baa` 短值选择器，`aria-label` 无障碍）；横幅消息契约（`cs-protocol.ts` UI_MSG：getState/takeover/resume/optOut/pushState）；内核 paused 状态机 + `ensureAttached` 返回 `WAITING_FOR_HUMAN`（中文 message+hint，优先级 optedOut > paused > degraded），`takeOver/resume/optOut/uiState`；SW 处理横幅消息并推送状态。修复 `recordFor` 误改共享 `EMPTY_RECORD` 的隐患。sw.js 不从 cs-protocol 拉共享 chunk（会断 CS 桥接），消息 kind 在 sw 内联。单测 6 例 + e2e 3 例。
+
+<!-- review -->
+2026-09-03 代码审查（双维）：无阻断发现。处置 A 修复后重审通过——SW 三 case 合并 + `.bind(kernel)` + 错误兜底；`notifyBanner` 补 `.catch`；文案对齐规格「已接管 — + 恢复共驾」；删除夸大测试名用例；`uiState` type-only 复用 `BannerState`；no-tab 分支统一报错。全套门禁绿（typecheck/lint/单测 27/e2e 17）。置 done 待提交。真实 Chrome 手动冒烟保留为人工验证项。

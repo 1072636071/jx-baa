@@ -68,3 +68,28 @@ export type CsResponse =
   | CsErrorResponse;
 
 export const DEFAULT_MAX_ELEMENTS = 300;
+
+// ---------------------------------------------------------------------------
+// Transparency banner contract (SW ⇄ content script, via chrome.runtime)
+// ---------------------------------------------------------------------------
+
+/** UI-relevant kernel state the SW pushes to / is asked for by the banner. */
+export interface BannerState {
+  attached: boolean;
+  paused: boolean;
+  optedOut: boolean;
+}
+
+/** Message kinds the transparency banner exchanges with the service worker. */
+export const UI_MSG = {
+  /** SW → CS: refresh the banner from the given BannerState. */
+  pushState: "jx-baa-ui",
+  /** CS → SW: request the current BannerState (reply: { ok, state }). */
+  getState: "jx-baa-ui-get",
+  /** CS → SW: user clicked「人工接管」. */
+  takeover: "jx-baa-takeover",
+  /** CS → SW: user clicked「恢复共驾」. */
+  resume: "jx-baa-resume",
+  /** CS → SW: user clicked ✕ (permanent opt-out). */
+  optOut: "jx-baa-opt-out",
+} as const;

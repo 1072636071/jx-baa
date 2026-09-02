@@ -14,7 +14,10 @@
 | 配对码 | pairing code | 首次握手的一次性凭据：server 启动时打印，用户在扩展侧输入换取长期 token。 |
 | 接入令牌 | token | 配对成功后签发的随机长期凭据，分存于扩展 storage 与 server 配置文件；校验 WS Origin 必须为本扩展。 |
 | 内核 | kernel | 扩展内的执行层：chrome.debugger 主干（CDP 白名单域干重活）+ content script 辅读（语义定位/auto-wait/高亮）。DevTools 打开期降级为纯 content-script 只读。 |
-| 透明横幅 | transparency banner | chrome.debugger 附着时的原生 per-tab 提示条。产品上视作特性而非缺陷：人始终知道 agent 正在看哪个标签页。 |
+| 透明横幅 | transparency banner | chrome.debugger 附着时的原生 per-tab 提示条。产品上视作特性而非缺陷：人始终知道 agent 正在看哪个标签页。附着态提供「人工接管」与「✕ 永久退出」两个动作。 |
+| 人工接管 | manual takeover / paused | 用户经横幅临时接管页面：内核完全 detach（DevTools 可用、无自动重连），agent 侧收到 `WAITING_FOR_HUMAN` 并停手。软状态，可经「恢复共驾」恢复。 |
+| 恢复共驾 | resume | 用户在横幅上点击「恢复共驾」后，内核清除 paused 标志并重新 attach，agent 继续操作。仅手动触发，agent 不自动抢回控制权。 |
+| 永久退出 | permanent opt-out | 用户点横幅 ✕：该标签页永久退出共驾（`USER_DETACHED`，跨导航持久），需刷新页面或经 popup 重连才能恢复。优先级高于人工接管。 |
 | 急停开关 | kill switch | 扩展 popup 上"暂停 / 断开 agent"的物理开关。人机仲裁的最后防线。 |
 | 工作台 | workbench | 人用的本地 Web UI：共驾会话时间线、截图墙、标注画布（M2 起挂 annot-jx 引擎）。 |
 | 会话日志 | event log | 共驾会话的有序 JSONL 事件流（操作/截图/快照/网络条目），与会话资产同目录。 |

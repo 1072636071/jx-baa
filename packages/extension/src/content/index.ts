@@ -1,5 +1,12 @@
 import { computeAccessibleName } from "dom-accessibility-api";
-import { type CsElement, type CsRequest, type CsResponse, DEFAULT_MAX_ELEMENTS } from "../lib/cs-protocol";
+import {
+  type BannerState,
+  type CsElement,
+  type CsRequest,
+  type CsResponse,
+  DEFAULT_MAX_ELEMENTS,
+  UI_MSG,
+} from "../lib/cs-protocol";
 
 /**
  * jx-baa content script — the kernel's eyes inside the page (isolated world).
@@ -70,6 +77,105 @@ async function handle(req: CsRequest): Promise<CsResponse> {
     default:
       return { ok: false, error: "unknown action" };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Transparency banner
+// ---------------------------------------------------------------------------
+//
+// Rendered only while the kernel is attached (or paused): lets the human see
+// the co-driving session and, per the manual-takeover milestone, temporarily
+// take over (「人工接管」/「恢复共驾」) or permanently exit (✕). State is owned
+// by the service worker (kernel-session) and pushed here via UI_MSG.
+
+const BANNER_ROOT_ID = "jx-baa-banner-root";
+
+// SW → CS state pushes. Kept separate from the jx-baa-cs request channel.
+chrome.runtime.onMessage.addListener((raw: unknown, _sender, sendResponse): boolean => {
+  const msg = raw as { kind?: string; state?: BannerState } | null;
+  if (msg?.kind !== UI_MSG.pushState) return false;
+  renderBanner(msg.state ?? { attached: false, paused: false, optedOut: false });
+  sendResponse({ ok: true });
+  return false;
+});
+
+// On (re)injection — including cross-navigation while attached — reconcile with
+// the kernel's current state so the banner reappears with the right posture.
+void chrome.runtime
+  .sendMessage({ kind: UI_MSG.getState })
+  .then((reply: unknown) => {
+    const r = reply as { state?: BannerState } | null;
+    if (r?.state) renderBanner(r.state);
+  })
+  .catch(() => {});
+
+function sendUi(kind: string): void {
+  void chrome.runtime.sendMessage({ kind }).catch(() => {});
+}
+
+function renderBanner(state: BannerState): void {
+  let root = document.getElementById(BANNER_ROOT_ID);
+  if (!state.attached && !state.paused) {
+    root?.remove();
+    return;
+  }
+  if (!root) {
+    root = document.createElement("div");
+    root.id = BANNER_ROOT_ID;
+    root.setAttribute("data-jx-baa", "banner");
+    root.setAttribute("role", "status");
+    const style = root.style;
+    style.position = "fixed";
+    style.top = "12px";
+    style.right = "12px";
+    style.zIndex = "2147483647";
+    style.display = "flex";
+    style.alignItems = "center";
+    style.gap = "8px";
+    style.maxWidth = "min(90vw, 420px)";
+    style.padding = "8px 12px";
+    style.background = "rgba(10, 10, 10, 0.85)";
+    style.color = "#fff";
+    style.borderRadius = "8px";
+    style.font = "13px/1.4 system-ui, -apple-system, sans-serif";
+    style.boxShadow = "0 2px 12px rgba(0, 0, 0, 0.35)";
+    (document.documentElement || document.body).appendChild(root);
+  }
+
+  root.replaceChildren();
+  const label = document.createElement("span");
+  label.textContent = state.paused ? "已接管 —" : "jx-baa 共驾中";
+  root.appendChild(label);
+
+  if (state.paused) {
+    // Keep ✕ available during takeover so the user can still choose a
+    // permanent opt-out (it outranks resume).
+    root.appendChild(bannerButton("恢复共驾", "resume"));
+    root.appendChild(bannerButton("✕", "opt-out", "secondary"));
+  } else {
+    root.appendChild(bannerButton("人工接管", "takeover"));
+    root.appendChild(bannerButton("✕", "opt-out", "secondary"));
+  }
+}
+
+function bannerButton(text: string, action: "takeover" | "resume" | "opt-out", tone: "primary" | "secondary" = "primary"): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = text;
+  // Stable short value for tests/a11y, decoupled from the SW message kind.
+  btn.dataset.jxBaa = action;
+  btn.setAttribute("aria-label", text);
+  const style = btn.style;
+  style.border = "1px solid rgba(255,255,255,0.4)";
+  style.background = tone === "secondary" ? "transparent" : "#ca8a04";
+  style.color = "#fff";
+  style.borderRadius = "6px";
+  style.padding = "4px 10px";
+  style.cursor = "pointer";
+  style.font = "inherit";
+  const kind = action === "takeover" ? UI_MSG.takeover : action === "resume" ? UI_MSG.resume : UI_MSG.optOut;
+  btn.addEventListener("click", () => sendUi(kind));
+  return btn;
 }
 
 // ---------------------------------------------------------------------------
