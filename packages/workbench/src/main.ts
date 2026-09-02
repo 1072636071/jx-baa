@@ -1,15 +1,35 @@
 import { LitElement, css, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import "./canvas-view";
+import type { CanvasTarget } from "./canvas-view";
+import { type AssetInfo, HttpApi, type SessionMeta } from "./lib/server-api";
+
+type View =
+  | { kind: "sessions" }
+  | { kind: "health" }
+  | { kind: "captures"; sessionId: string }
+  | { kind: "canvas"; target: CanvasTarget };
 
 /**
- * M0 placeholder shell. The real workbench grows here across milestones:
- * session timeline (M1), annotation canvas on the inherited annot-jx engine (M2),
- * export flows (M3). See docs/adr/0002 before adding engine dependencies.
+ * Workbench shell. Two concerns:
+ *   - a thin nav between Health (the M0 check) and the M2 session views
+ *   - it never touches the engine directly — the canvas view does that.
+ * The engine dependency boundary (ADR-0002) is `src/lib/annot-engine.ts`.
  */
 @customElement("jx-app")
 export class JxApp extends LitElement {
   @state() private serverUrl = "http://127.0.0.1:8944";
   @state() private health = "checking…";
+  @state() private view: View = { kind: "sessions" };
+  @state() private sessions: SessionMeta[] = [];
+  @state() private assets: AssetInfo[] = [];
+  @state() private sessionLabel = "";
+  @state() private error = "";
+  @state() private loading = false;
+
+  private api(): HttpApi {
+    return HttpApi.fromConfig(this.serverUrl);
+  }
 
   static readonly styles = css`
     :host {
@@ -18,14 +38,14 @@ export class JxApp extends LitElement {
       font: 14px/1.55 system-ui, sans-serif;
       color: #e6e8ee;
       background: radial-gradient(1200px 500px at 20% -10%, #1c2230 0%, #101216 60%);
-      padding: 40px clamp(16px, 6vw, 80px);
+      padding: 32px clamp(16px, 6vw, 80px);
       box-sizing: border-box;
     }
     header {
       display: flex;
       align-items: baseline;
       gap: 12px;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
     }
     h1 {
       font-size: 22px;
@@ -41,28 +61,83 @@ export class JxApp extends LitElement {
       letter-spacing: 0.06em;
       text-transform: uppercase;
     }
-    p.lead {
-      color: #9aa3b2;
-      max-width: 68ch;
-      margin-top: 0;
+    nav {
+      display: flex;
+      gap: 8px;
+      margin: 16px 0;
+      flex-wrap: wrap;
+      align-items: center;
     }
-    label {
-      display: block;
-      font-size: 11px;
-      color: #9aa3b2;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      margin-bottom: 4px;
+    nav button {
+      padding: 6px 14px;
+      border-radius: 8px;
+      border: 1px solid #333a46;
+      background: #1b212b;
+      color: #e6e8ee;
+      cursor: pointer;
     }
-    input {
-      width: 340px;
-      max-width: 100%;
-      padding: 8px 10px;
+    nav button.active {
+      border-color: #ff5a3c;
+      background: #2a211f;
+    }
+    .error {
+      color: #ff7a6a;
+      padding: 8px 0;
+    }
+    .server {
+      margin-left: auto;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      font-size: 12px;
+    }
+    .server input {
+      width: 220px;
+      padding: 5px 8px;
       border-radius: 8px;
       border: 1px solid #333a46;
       background: #161a21;
       color: inherit;
+    }
+    .list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 16px;
+      margin-top: 12px;
+    }
+    .card {
+      border: 1px solid #232a35;
+      border-radius: 12px;
+      padding: 14px;
+      background: #151922;
+      cursor: pointer;
+    }
+    .card:hover {
+      border-color: #3a4a63;
+    }
+    .card img {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+      border-radius: 8px;
+      background: #0d0f13;
+    }
+    .card .name {
+      margin-top: 8px;
       font-size: 13px;
+      word-break: break-all;
+    }
+    .card .kind {
+      font-size: 11px;
+      color: #9aa3b2;
+      text-transform: uppercase;
+    }
+    .placeholder {
+      color: #9aa3b2;
+      margin-top: 12px;
+      border: 1px dashed #2a313d;
+      padding: 24px;
+      border-radius: 12px;
     }
     pre {
       margin-top: 18px;
@@ -72,45 +147,171 @@ export class JxApp extends LitElement {
       border: 1px solid #232a35;
       white-space: pre-wrap;
       word-break: break-all;
-      min-height: 42px;
     }
   `;
 
   connectedCallback(): void {
     super.connectedCallback();
-    void this.refresh();
-    window.setInterval(() => void this.refresh(), 3000);
+    const override = new URLSearchParams(window.location.search).get("server");
+    if (override) this.serverUrl = override;
+    window.setInterval(() => void this.refreshHealth(), 5000);
+    void this.refreshHealth();
+    void this.refreshSessions();
   }
 
-  private async refresh(): Promise<void> {
+  private async refreshHealth(): Promise<void> {
     try {
-      const response = await fetch(`${this.serverUrl}/api/health`);
-      const body = (await response.json()) as unknown;
+      const res = await fetch(`${this.serverUrl}/api/health`);
+      const body = (await res.json()) as unknown;
       this.health = JSON.stringify(body, null, 2);
     } catch {
       this.health = "local-server unreachable — start it with: pnpm --filter @jx-baa/local-server dev";
     }
   }
 
-  private onUrlChange(event: Event): void {
-    this.serverUrl = (event.target as HTMLInputElement).value.trim();
-    void this.refresh();
+  private async refreshSessions(): Promise<void> {
+    this.loading = true;
+    this.error = "";
+    try {
+      this.sessions = await this.api().listSessions();
+      this.sessionLabel = this.sessions[0]?.id ?? "";
+    } catch (err) {
+      this.error = String(err);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private async openSession(sessionId: string): Promise<void> {
+    this.view = { kind: "captures", sessionId };
+    this.error = "";
+    this.loading = true;
+    try {
+      this.sessionLabel = sessionId;
+      this.assets = await this.api().listAssets(sessionId);
+    } catch (err) {
+      this.error = String(err);
+      this.assets = [];
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private openCanvas(asset: AssetInfo): void {
+    const kind = asset.kind === "png" || asset.kind === "jpeg" ? asset.kind : "svg";
+    this.view = {
+      kind: "canvas",
+      target: { sessionId: this.sessionLabel, assetName: asset.name, assetKind: kind },
+    };
+  }
+
+  private onUrlChange(e: Event): void {
+    this.serverUrl = (e.target as HTMLInputElement).value.trim();
+    void this.refreshSessions();
+  }
+
+  private backToSessions = (): void => {
+    this.view = { kind: "sessions" };
+    void this.refreshSessions();
+  };
+
+  private renderSessions() {
+    return html`
+      <div class="list">
+        ${this.sessions.map(
+          (s) => html`
+            <div class="card" @click=${() => void this.openSession(s.id)}>
+              <div class="name">${s.id}</div>
+              <div class="kind">${s.createdAt}</div>
+            </div>
+          `,
+        )}
+      </div>
+      ${this.sessions.length === 0 && !this.loading
+        ? html`<div class="placeholder">No co-driving sessions found on the server yet.</div>`
+        : ""}
+    `;
+  }
+
+  private renderCaptures() {
+    return html`
+      <nav>
+        <button @click=${this.backToSessions}>← sessions</button>
+        <span style="color:#9aa3b2">${this.sessionLabel}</span>
+      </nav>
+      <div class="list">
+        ${this.assets.map(
+          (a) => html`
+            <div class="card" @click=${() => this.openCanvas(a)}>
+              ${a.kind === "svg"
+                ? html`<div style="height:120px;display:flex;align-items:center;justify-content:center;background:#0d0f13;border-radius:8px;color:#9aa3b2">editable SVG</div>`
+                : html`<img src=${this.api().assetUrl(this.sessionLabel, a.name)} alt="" loading="lazy" />`}
+              <div class="name">${a.name}</div>
+              <div class="kind">${a.kind}</div>
+            </div>
+          `,
+        )}
+      </div>
+      ${this.assets.length === 0 && !this.loading
+        ? html`<div class="placeholder">This session has no screenshot assets yet — run the bridge to capture one.</div>`
+        : ""}
+    `;
+  }
+
+  private renderCanvas(target: CanvasTarget) {
+    return html`
+      <jx-canvas-view
+        .api=${this.api()}
+        .target=${target}
+        .onBack=${this.backToSessions}
+      ></jx-canvas-view>
+    `;
   }
 
   render() {
     return html`
       <header>
         <h1>jx-baa workbench</h1>
-        <span class="badge">M0 placeholder</span>
+        <span class="badge">M2</span>
+        <div class="server">
+          <label style="font-size:11px;color:#9aa3b2">server</label>
+          <input .value=${this.serverUrl} @change=${this.onUrlChange} />
+        </div>
       </header>
-      <p class="lead">
-        Human-agent co-driving sessions live here. The timeline, capture wall and annotation
-        canvas arrive over M1–M3; the annotation engine is inherited from annot-jx packages
-        (see docs/adr/0002).
-      </p>
-      <label for="server">local server</label>
-      <input id="server" .value=${this.serverUrl} @change=${this.onUrlChange} />
-      <pre>/api/health → ${this.health}</pre>
+
+      ${
+        this.view.kind === "canvas"
+          ? this.renderCanvas(this.view.target)
+          : html`
+              <nav>
+                <button
+                  class=${this.view.kind === "sessions" ? "active" : ""}
+                  @click=${() => {
+                    this.view = { kind: "sessions" };
+                    void this.refreshSessions();
+                  }}
+                >
+                  sessions
+                </button>
+                <button
+                  class=${this.view.kind === "health" ? "active" : ""}
+                  @click=${() => {
+                    this.view = { kind: "health" };
+                  }}
+                >
+                  health
+                </button>
+              </nav>
+              ${this.error ? html`<div class="error">${this.error}</div>` : ""}
+              ${this.loading
+                ? html`<div class="placeholder">loading…</div>`
+                : this.view.kind === "health"
+                  ? html`<pre>/api/health → ${this.health}</pre>`
+                  : this.view.kind === "captures"
+                    ? this.renderCaptures()
+                    : this.renderSessions()}
+            `
+      }
     `;
   }
 }

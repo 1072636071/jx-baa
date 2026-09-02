@@ -3,16 +3,24 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "Human-facing co-driving workbench (M0 placeholder; annot-jx engine deps land at M2 — see docs/adr/0002).",
+  "description": "Human-facing co-driving workbench: session capture wall + annotation canvas on the inherited annot-jx engine (ADR-0002).",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
+    "e2e": "playwright test"
   },
   "dependencies": {
-    "lit": "^3.2.0"
+    "@ingcreators/annot-core": "link:../../../annot-jx/annot/packages/core",
+    "@ingcreators/annot-editor": "file:vendor/ingcreators-annot-editor-0.1.0.tgz",
+    "@ingcreators/annot-render": "file:vendor/ingcreators-annot-render-0.1.0.tgz",
+    "lit": "^3.2.0",
+    "pako": "^3.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.48.0",
+    "@types/node": "^22.7.0",
+    "js-yaml": "^4.2.0",
     "typescript": "^5.6.3",
     "vite": "^6.0.0"
   }

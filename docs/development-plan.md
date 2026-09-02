@@ -12,8 +12,8 @@ jx-baa 是 annot-jx 的全面继任者：**人机共驾浏览器工作台**。AI
 | 项 | 状态 |
 |---|---|
 | M0 中继地基 | ✅ 已交付（`1f2aef7`） |
-| M1 chrome.debugger 内核 | ✅ 已交付（`d416d72`，本地未推送）——八工具全真实落地，e2e 11/11 绿，双维 review 处置完毕 |
-| M2 引擎继承与标注画布 | 📋 规格 + 5 张工单就绪（全部 `ready-for-agent`），前沿已开 |
+| M1 chrome.debugger 内核 | ✅ 已交付（`d416d72`）——八工具全真实落地，e2e 11/11 绿，双维 review 处置完毕 |
+| M2 引擎继承与标注画布 | ✅ 已交付（workbench e2e 5/5 绿）——引擎经本地 tarball 桥接进 workbench；**registry 真实发布仍待工单01人工** |
 | M3 共驾会话一等实体 | 📋 规格 + 8 张工单就绪，待 M2 落地后启动 |
 | annot-jx 侧 memorial 回填 | ✅ 工单 001 三项实测结论 + context.md M1 实施记录 |
 
@@ -107,10 +107,11 @@ flowchart LR
 
 ## 七、待用户决策事项
 
-1. **push**：`d416d72`（M1 全量）仍在本地。
-2. **npm registry 真实发布**：M2-01 的最后一步，需你手动执行确认。
-3. **D16③ 手动冒烟**：日常 Chrome 加载 `packages/extension/dist` 配对真连的四项演练（登录态站点全流程 / 人工接管 / DevTools 降级 / 急停）。
-4. **M2 启动令**：前沿两票（01 / 02）可立即开工，说一声即领票。
+1. **push**：M1（`d416d72`）与 M2 全量 commit 仍在本地，未推送远端。
+2. **npm registry 真实发布**：`@ingcreators/annot-editor` / `-render` 尚未发布；M2 目前以本地 tarball 桥接运行（workbench 依赖 `link:`/`file:` + root `overrides`），发布后按 0002 与 `pnpm-workspace.yaml` 注释切回 `^0.1.0`。
+3. **D16③ 手动冒烟**：日常 Chrome 加载 `packages/extension/dist` 配对真连的四项演练。
+4. **M3 启动令**：8 张工单就绪，说一声即领票。
+5. **workbench dev 冒烟**：`pnpm --filter @jx-baa/workbench dev` 起本地 UI，连 `pnpm --filter @jx-baa/local-server dev`（亦可先经工作台浏览器完成截图标注全流程验证）。
 
 ## 八、工作方式约定
 

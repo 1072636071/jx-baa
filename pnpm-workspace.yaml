@@ -1,5 +1,23 @@
 packages:
   - "packages/*"
+
+# ── Annot engine bridge (M2, TEMPORARY until upstream publishes) ─────────────────
+# `@ingcreators/annot-editor` / `-render` are not yet on the npm registry (ticket
+#     03-m2#01 is awaiting a manual publish), and `-core`'s published exports omit
+#   the deep subpaths `-editor` needs. Until the upstream publish lands we consume
+#   the three engine packages locally:
+#     - `-core`    → source link into the sibling annot-jx checkout (full exports;
+#                   its `files`/`publishConfig` would strip `src/` if packed).
+#     - `-editor`  → packed tarball (vendored under packages/workbench/vendor/).
+#     - `-render`  → packed tarball (vendored under packages/workbench/vendor/).
+#   Right side of the overrides: resolve `-core`'s and `-editor`'s transitive
+#   dependency on `-core`/`-render` back to the local sources/tarballs so no
+#   registry copy (which breaks deep-subpath resolution) is pulled in.
+#   After the upstream publish, replace the `link:`/`file:` refs in
+#   packages/workbench/package.json with `^0.4.0`/`^0.1.0` and delete this block.
 allowBuilds:
   '@biomejs/biome': true
   esbuild: true
+overrides:
+  "@ingcreators/annot-core": "link:../annot-jx/annot/packages/core"
+  "@ingcreators/annot-render": "file:packages/workbench/vendor/ingcreators-annot-render-0.1.0.tgz"

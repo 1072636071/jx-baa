@@ -4,6 +4,10 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@ingcreators/annot-core': link:../annot-jx/annot/packages/core
+  '@ingcreators/annot-render': file:packages/workbench/vendor/ingcreators-annot-render-0.1.0.tgz
+
 importers:
 
   .:
@@ -79,10 +83,31 @@ importers:
 
   packages/workbench:
     dependencies:
+      '@ingcreators/annot-core':
+        specifier: link:../../../annot-jx/annot/packages/core
+        version: link:../../../annot-jx/annot/packages/core
+      '@ingcreators/annot-editor':
+        specifier: file:vendor/ingcreators-annot-editor-0.1.0.tgz
+        version: file:packages/workbench/vendor/ingcreators-annot-editor-0.1.0.tgz
+      '@ingcreators/annot-render':
+        specifier: file:vendor/ingcreators-annot-render-0.1.0.tgz
+        version: file:packages/workbench/vendor/ingcreators-annot-render-0.1.0.tgz
       lit:
         specifier: ^3.2.0
         version: 3.3.3
+      pako:
+        specifier: ^3.0.1
+        version: 3.0.1
     devDependencies:
+      '@playwright/test':
+        specifier: ^1.48.0
+        version: 1.62.1
+      '@types/node':
+        specifier: ^22.7.0
+        version: 22.20.1
+      js-yaml:
+        specifier: ^4.2.0
+        version: 4.3.2
       typescript:
         specifier: ^5.6.3
         version: 5.6.3
@@ -737,6 +762,14 @@ packages:
     peerDependencies:
       hono: ^4
 
+  '@ingcreators/annot-editor@file:packages/workbench/vendor/ingcreators-annot-editor-0.1.0.tgz':
+    resolution: {integrity: sha512-BiTb6kiRNUQD9eZkBd5xg1TIs4VbMCD18slXp9rr5pZnmA9cr99u0+caBbk+KTwUnw7DRKWUc6y/0ycpwmuw7A==, tarball: file:packages/workbench/vendor/ingcreators-annot-editor-0.1.0.tgz}
+    version: 0.1.0
+
+  '@ingcreators/annot-render@file:packages/workbench/vendor/ingcreators-annot-render-0.1.0.tgz':
+    resolution: {integrity: sha512-ADIxP6GnUhtbAeXXa2xU8cO51cyQW+HkrF/YkIr/mGRjOOT2iJtYRJmgR5TPBtQgQB7LV3yZVoEDHXLQuSjdcw==, tarball: file:packages/workbench/vendor/ingcreators-annot-render-0.1.0.tgz}
+    version: 0.1.0
+
   '@jridgewell/sourcemap-codec@1.5.0':
     resolution: {integrity: sha512-gv3ZRaISU3fjPAgNsriBRqGWQL6quFx04YMPW/zD8XMLsU32mhCCbfbO6KZFLjvYpCZ8zyDEgqsgf+PwPaM7GQ==}
 
@@ -973,6 +1006,9 @@ packages:
 
   ajv@8.20.0:
     resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
+
+  argparse@2.0.1:
+    resolution: {integrity: sha512-8+9WqebbFzpX9OR+Wa6O29asIogeRMzcGtAINdpMHHyAg10f05aSFVBbcEqGf/PXw1EjAZ+q2/bEBg3DvurK3Q==}
 
   assertion-error@2.0.1:
     resolution: {integrity: sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==}
@@ -1232,6 +1268,10 @@ packages:
   jose@6.2.10:
     resolution: {integrity: sha512-iiW7J9qRFlGxvCOIBDBDxFePQSn7ZMAnrYGhrrOo6siO/MIqwfyilLR27pkfDgUk+raLuzADS8A3S/KLBisc0g==}
 
+  js-yaml@4.3.2:
+    resolution: {integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==}
+    hasBin: true
+
   json-schema-traverse@1.0.0:
     resolution: {integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==}
 
@@ -1299,6 +1339,9 @@ packages:
 
   once@1.4.0:
     resolution: {integrity: sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w==}
+
+  pako@3.0.1:
+    resolution: {integrity: sha512-GupotUUI0mlhugKjUs4bjOwLt3nrehy9Ys2dxC0GtgVef5cnKggkDMmf2bq2poCCuVXopWPmqsc9VDT2iJUy+w==}
 
   parseurl@1.3.3:
     resolution: {integrity: sha512-CiyeOxFT/JZyN5m0z9PfXw4SCBJ6Sygz1Dpl0wqjlhDEGGBP1GnsUVEL0p63hoG1fcj3fHynXi9NYO4nWOL+qQ==}
@@ -1949,6 +1992,15 @@ snapshots:
     dependencies:
       hono: 4.13.4
 
+  '@ingcreators/annot-editor@file:packages/workbench/vendor/ingcreators-annot-editor-0.1.0.tgz':
+    dependencies:
+      '@ingcreators/annot-core': link:../annot-jx/annot/packages/core
+      '@ingcreators/annot-render': file:packages/workbench/vendor/ingcreators-annot-render-0.1.0.tgz
+
+  '@ingcreators/annot-render@file:packages/workbench/vendor/ingcreators-annot-render-0.1.0.tgz':
+    dependencies:
+      '@ingcreators/annot-core': link:../annot-jx/annot/packages/core
+
   '@jridgewell/sourcemap-codec@1.5.0': {}
 
   '@lit-labs/ssr-dom-shim@1.6.0': {}
@@ -2141,6 +2193,8 @@ snapshots:
       fast-uri: 3.1.6
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
+
+  argparse@2.0.1: {}
 
   assertion-error@2.0.1: {}
 
@@ -2494,6 +2548,10 @@ snapshots:
 
   jose@6.2.10: {}
 
+  js-yaml@4.3.2:
+    dependencies:
+      argparse: 2.0.1
+
   json-schema-traverse@1.0.0: {}
 
   json-schema-typed@8.0.2: {}
@@ -2551,6 +2609,8 @@ snapshots:
   once@1.4.0:
     dependencies:
       wrappy: 1.0.2
+
+  pako@3.0.1: {}
 
   parseurl@1.3.3: {}
 
