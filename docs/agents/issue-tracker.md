@@ -28,3 +28,13 @@
 - **前沿**：扫描 `.scratch/<NN>-<effort>/issues/` 中开放、未阻塞、未认领的文件；按编号优先，第一个胜出。
 - **认领**：设置 `Status: claimed` 并在任何工作前保存。
 - **解决**：在 `## 答案` 标题下追加答案，设置 `Status: resolved`，然后将上下文指针（gist + 链接）追加到 `map.md` 中地图的已做决策中。
+
+## 实现型工单的生命周期
+
+实现 feature 的 `task` 工单（`Type: task`）使用以下生命周期状态，独立于上述 triage 角色标签（`triage-labels.md`）：
+
+- `ready-for-agent` — 可开始实现（交付前默认态）
+- `pending-review` — 功能开发完，本地 typecheck + 单测通过，等待 `/jxx-code-review`
+- `done` — 代码审查通过（或用户确认无视发现项）后标定，随后提交到当前分支
+
+状态流转：`ready-for-agent` → `pending-review` → `done`。审查有发现项时停在 `pending-review`，修复并复审通过后置 `done`。

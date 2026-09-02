@@ -1,6 +1,6 @@
 # 04 会话只读端点三件套
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 01
 
@@ -15,4 +15,5 @@
 
 ## 评论
 
-（评论与对话历史追加于此，新内容置于最前。）
+- 2026-09-02 决定：日志分页用**游标（cursor）= JSONL 零基行号偏移**，配合 `limit`（上限 500），返回 `nextCursor`（null = 到底）；轮询实时刷新沿用 2s 间隔先例。实现见 `session-index.readLogPage`，vitest 4 例。
+- （评论与对话历史追加于此，新内容置于最前。）

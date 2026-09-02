@@ -5,10 +5,15 @@ import { RelayClient, storageSet } from "./lib/relay-client";
 
 // Kernel event listeners (debugger onDetach/onEvent, tabs.onRemoved) must be
 // registered synchronously at SW top-level — MV3 wake/restart rule.
-const kernel = new KernelSession((msg) => console.log(`[jx-baa] ${msg}`));
+// biome-ignore lint/style/useConst: kernel's callback references client before its own declaration (circular init)
+let client: RelayClient;
+const kernel = new KernelSession(
+  (msg) => console.log(`[jx-baa] ${msg}`),
+  (reason, tabId) => client.sendIntervention(reason, tabId),
+);
 kernel.install();
 
-const client = new RelayClient({
+client = new RelayClient({
   log: (msg) => console.log(`[jx-baa] ${msg}`),
   // The third argument is already the HTTP admin base (derived from ws.url).
   handle: async (tool, params, httpBase) =>
@@ -42,6 +47,8 @@ chrome.runtime.onMessage.addListener((raw: unknown, _sender, sendResponse) => {
       return true; // async sendResponse
     }
     case "DISCONNECT": {
+      // Report the kill switch to the server BEFORE closing the socket.
+      client.sendIntervention("kill-switch");
       client.disconnect();
       // Kill switch: give every debugger session back to the user.
       void kernel.detachAll();

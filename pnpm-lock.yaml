@@ -74,6 +74,9 @@ importers:
       tsx:
         specifier: ^4.19.0
         version: 4.23.12
+      vitest:
+        specifier: ^2.1.9
+        version: 2.1.9(@types/node@22.20.1)
 
   packages/protocol:
     dependencies:
@@ -770,8 +773,8 @@ packages:
     resolution: {integrity: sha512-ADIxP6GnUhtbAeXXa2xU8cO51cyQW+HkrF/YkIr/mGRjOOT2iJtYRJmgR5TPBtQgQB7LV3yZVoEDHXLQuSjdcw==, tarball: file:packages/workbench/vendor/ingcreators-annot-render-0.1.0.tgz}
     version: 0.1.0
 
-  '@jridgewell/sourcemap-codec@1.5.0':
-    resolution: {integrity: sha512-gv3ZRaISU3fjPAgNsriBRqGWQL6quFx04YMPW/zD8XMLsU32mhCCbfbO6KZFLjvYpCZ8zyDEgqsgf+PwPaM7GQ==}
+  '@jridgewell/sourcemap-codec@1.6.0':
+    resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
 
   '@lit-labs/ssr-dom-shim@1.6.0':
     resolution: {integrity: sha512-VHb0ALPMTlgKjM6yIxxoQNnpKyUKLD04VzeQdsiXkMqkvYlAHxq9glGLmgbb889/1GsohSOAjvQYoiBppXFqrQ==}
@@ -2001,7 +2004,7 @@ snapshots:
     dependencies:
       '@ingcreators/annot-core': link:../annot-jx/annot/packages/core
 
-  '@jridgewell/sourcemap-codec@1.5.0': {}
+  '@jridgewell/sourcemap-codec@1.6.0': {}
 
   '@lit-labs/ssr-dom-shim@1.6.0': {}
 
@@ -2576,7 +2579,7 @@ snapshots:
 
   magic-string@0.30.12:
     dependencies:
-      '@jridgewell/sourcemap-codec': 1.5.0
+      '@jridgewell/sourcemap-codec': 1.6.0
 
   math-intrinsics@1.1.0: {}
 

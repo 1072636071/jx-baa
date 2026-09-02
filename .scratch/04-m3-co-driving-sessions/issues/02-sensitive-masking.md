@@ -1,6 +1,9 @@
 # 02 敏感信息打码
 
-**Status:** ready-for-agent
+**Status:** done
+
+**评论（新内容置于最前）：**
+- 2026-09-02 决定：denylist 定版 = 键名归一化后对 `KEY_BLOCKLIST` 做子串包含匹配（pairing/code/token/cookie/secret/password/apikey/credential 等），并叠加「≥24 位十六进制串」正则与数字/布尔命中键名一并打码；打码在写入层执行，历史日志不受后续清单调整影响（PRD 补充说明）。实现见 `packages/local-server/src/store/masking.ts`，单测 `masking.test.ts` 9 例。
 
 **Blocked by:** 01
 

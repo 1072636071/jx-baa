@@ -2,7 +2,9 @@ import { type Server, createServer } from "node:http";
 import {
   type AssetInfo,
   type AssetKind,
+  type LogPage,
   type SessionMeta,
+  type SessionNote,
   isTraversalSegment,
 } from "./store/session-index";
 
@@ -10,12 +12,22 @@ interface AdminOptions {
   health: () => { connected: boolean };
   listSessions: () => Promise<SessionMeta[]>;
   listAssets: (sessionId: string) => Promise<AssetInfo[]>;
+  /** Read a page of a session log (validated events). */
+  readLog: (sessionId: string, cursor: number, limit: number) => Promise<LogPage & { total: number }>;
+  /** Read all notes for a session. */
+  readNotes: (sessionId: string) => Promise<SessionNote[]>;
+  /** Append a human note to a session. */
+  writeNote: (sessionId: string, noteId: string, text: string) => Promise<void>;
   /** Read a session asset for browser delivery; null when missing/unsupported. */
   readAsset: (sessionId: string, name: string) => Promise<{ bytes: Buffer; kind: AssetKind } | null>;
   /** Save a raster image from a base64 PNG/JPEG data URL. `sessionId` empty = live session. */
   saveImage: (sessionId: string, name: string, dataUrl: string) => Promise<string>;
   /** Save editable SVG text into a session's asset directory. `sessionId` empty = live session. */
   saveSvg: (sessionId: string, name: string, svg: string) => Promise<string>;
+  /** Remove a session directory (assets + log) entirely. */
+  deleteSession: (sessionId: string) => Promise<void>;
+  /** Package a session into a self-contained ZIP (log + notes + assets). */
+  exportArchive: (sessionId: string) => Promise<Buffer>;
 }
 
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
@@ -65,6 +77,105 @@ export function createAdminServer(options: AdminOptions): Server {
         .listAssets(sessionId)
         .then((assetsList) => respond(res, 200, { ok: true, assets: assetsList }))
         .catch((error) => respond(res, 500, { ok: false, error: String(error) }));
+      return;
+    }
+
+    const logPage = /^\/api\/sessions\/([^/]+)\/log$/.exec(url.pathname);
+    if (req.method === "GET" && logPage) {
+      const sessionId = safeSegment(decodeURIComponent(logPage[1] ?? ""));
+      if (!sessionId) {
+        respond(res, 400, { ok: false, error: "invalid path segment" });
+        return;
+      }
+      const cursorRaw = Number(url.searchParams.get("cursor") ?? "0");
+      const limitRaw = Number(url.searchParams.get("limit") ?? "100");
+      const cursor = Number.isFinite(cursorRaw) && cursorRaw >= 0 ? Math.floor(cursorRaw) : 0;
+      const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 500) : 100;
+      void options
+        .readLog(sessionId, cursor, limit)
+        .then((page) => respond(res, 200, { ok: true, ...page }))
+        .catch((error) => respond(res, 500, { ok: false, error: String(error) }));
+      return;
+    }
+
+    const notes = /^\/api\/sessions\/([^/]+)\/notes$/.exec(url.pathname);
+    if (notes) {
+      const sessionId = safeSegment(decodeURIComponent(notes[1] ?? ""));
+      if (!sessionId) {
+        respond(res, 400, { ok: false, error: "invalid path segment" });
+        return;
+      }
+      if (req.method === "GET") {
+        void options
+          .readNotes(sessionId)
+          .then((list) => respond(res, 200, { ok: true, notes: list }))
+          .catch((error) => respond(res, 500, { ok: false, error: String(error) }));
+        return;
+      }
+      if (req.method === "POST") {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        req.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > 64 * 1024) {
+            req.destroy();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        req.on("end", () => {
+          void (async () => {
+            try {
+              const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+                stepId?: unknown;
+                text?: unknown;
+              };
+              if (typeof body.stepId !== "string" || typeof body.text !== "string") {
+                respond(res, 400, { ok: false, error: "stepId and text are required" });
+                return;
+              }
+              await options.writeNote(sessionId, body.stepId, body.text);
+              respond(res, 200, { ok: true });
+            } catch (error) {
+              respond(res, 400, { ok: false, error: String(error) });
+            }
+          })();
+        });
+        return;
+      }
+    }
+
+    const sessionExport = /^\/api\/sessions\/([^/]+)\/export$/.exec(url.pathname);
+    if (req.method === "GET" && sessionExport) {
+      const sessionId = safeSegment(decodeURIComponent(sessionExport[1] ?? ""));
+      if (!sessionId) {
+        respond(res, 400, { ok: false, error: "invalid path segment" });
+        return;
+      }
+      void options
+        .exportArchive(sessionId)
+        .then((zip) => {
+          res.writeHead(200, {
+            "content-type": "application/zip",
+            "content-disposition": `attachment; filename="${sessionId}.zip"`,
+          });
+          res.end(zip);
+        })
+        .catch((error) => respond(res, 500, { ok: false, error: String(error) }));
+      return;
+    }
+
+    const sessionDelete = /^\/api\/sessions\/([^/]+)$/.exec(url.pathname);
+    if (req.method === "DELETE" && sessionDelete) {
+      const sessionId = safeSegment(decodeURIComponent(sessionDelete[1] ?? ""));
+      if (!sessionId) {
+        respond(res, 400, { ok: false, error: "invalid path segment" });
+        return;
+      }
+      void options
+        .deleteSession(sessionId)
+        .then(() => respond(res, 200, { ok: true }))
+        .catch((error) => respond(res, 400, { ok: false, error: String(error) }));
       return;
     }
 
@@ -151,7 +262,7 @@ function applyCors(req: import("node:http").IncomingMessage, res: import("node:h
   const origin = req.headers.origin;
   res.setHeader("Access-Control-Allow-Origin", origin ?? "*");
   if (origin) res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   res.setHeader("Access-Control-Max-Age", "600");
 }

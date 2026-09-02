@@ -46,6 +46,23 @@ export const PingSchema = z.object({ v: V, type: z.literal("ping"), ts: z.number
 export const PongSchema = z.object({ v: V, type: z.literal("pong"), ts: z.number() });
 
 // ---------------------------------------------------------------------------
+// Intervention (human takeover / kill switch)
+// ---------------------------------------------------------------------------
+
+/**
+ * Client→server notice that a human arbitrated: `user-opted-out` = the user
+ * closed the transparency banner on a tab; `kill-switch` = popup DISCONNECT.
+ * The server persists it into the session log as an `intervention` event.
+ */
+export const InterventionClientSchema = z.object({
+  v: V,
+  type: z.literal("intervention"),
+  reason: z.enum(["user-opted-out", "kill-switch"]),
+  tabId: z.number().int().optional(),
+});
+export type InterventionClient = z.infer<typeof InterventionClientSchema>;
+
+// ---------------------------------------------------------------------------
 // Tools
 // ---------------------------------------------------------------------------
 
@@ -245,7 +262,12 @@ export type ToolResponse =
 // ---------------------------------------------------------------------------
 
 /** Anything the extension may send after the handshake. */
-export const ClientMessageSchema = z.union([PingSchema, PongSchema, ToolResponseSchema]);
+export const ClientMessageSchema = z.union([
+  PingSchema,
+  PongSchema,
+  ToolResponseSchema,
+  InterventionClientSchema,
+]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
 /** Anything the server may send after the handshake. */

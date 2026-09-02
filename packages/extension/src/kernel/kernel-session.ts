@@ -46,9 +46,15 @@ export class KernelSession {
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   /** Diagnostics channel shared with tool implementations. */
   readonly log: (msg: string) => void;
+  /** Fired when a human arbitrates (e.g. closed the transparency banner). */
+  private readonly onIntervention?: (reason: "user-opted-out", tabId: number) => void;
 
-  constructor(log: (msg: string) => void = () => {}) {
+  constructor(
+    log: (msg: string) => void = () => {},
+    onIntervention?: (reason: "user-opted-out", tabId: number) => void,
+  ) {
     this.log = log;
+    this.onIntervention = onIntervention;
   }
 
   /**
@@ -277,6 +283,7 @@ export class KernelSession {
       record.optedOut = true;
       record.degradedReason = undefined;
       this.log(`tab ${tabId}: user closed the transparency banner — staying detached`);
+      this.onIntervention?.("user-opted-out", tabId);
     } else {
       // DevTools contention (or another transient detach): PRD asks for one
       // quick automatic retry before settling into degraded read-only mode.

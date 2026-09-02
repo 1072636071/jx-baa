@@ -1,6 +1,7 @@
 import { LitElement, css, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import "./canvas-view";
+import "./timeline-view";
 import type { CanvasTarget } from "./canvas-view";
 import { type AssetInfo, HttpApi, type SessionMeta } from "./lib/server-api";
 
@@ -8,6 +9,7 @@ type View =
   | { kind: "sessions" }
   | { kind: "health" }
   | { kind: "captures"; sessionId: string }
+  | { kind: "timeline"; sessionId: string }
   | { kind: "canvas"; target: CanvasTarget };
 
 /**
@@ -132,6 +134,24 @@ export class JxApp extends LitElement {
       color: #9aa3b2;
       text-transform: uppercase;
     }
+    .card .actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .card .actions button {
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: 1px solid #333a46;
+      background: #1b212b;
+      color: inherit;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .card .actions button.danger {
+      border-color: #5a2c2c;
+      color: #ff7a6a;
+    }
     .placeholder {
       color: #9aa3b2;
       margin-top: 12px;
@@ -222,7 +242,28 @@ export class JxApp extends LitElement {
           (s) => html`
             <div class="card" @click=${() => void this.openSession(s.id)}>
               <div class="name">${s.id}</div>
-              <div class="kind">${s.createdAt}</div>
+              <div class="kind">${s.createdAt} · ${s.eventCount} events · ${s.assetCount} assets</div>
+              <div class="actions">
+                <button
+                  @click=${(e: Event) => {
+                    e.stopPropagation();
+                    void this.openTimeline(s.id);
+                  }}
+                >timeline</button>
+                <button
+                  @click=${(e: Event) => {
+                    e.stopPropagation();
+                    void this.openSession(s.id);
+                  }}
+                >captures</button>
+                <button
+                  class="danger"
+                  @click=${(e: Event) => {
+                    e.stopPropagation();
+                    void this.deleteSession(s.id);
+                  }}
+                >delete</button>
+              </div>
             </div>
           `,
         )}
@@ -230,6 +271,32 @@ export class JxApp extends LitElement {
       ${this.sessions.length === 0 && !this.loading
         ? html`<div class="placeholder">No co-driving sessions found on the server yet.</div>`
         : ""}
+    `;
+  }
+
+  private async openTimeline(sessionId: string): Promise<void> {
+    this.view = { kind: "timeline", sessionId };
+    this.sessionLabel = sessionId;
+    this.error = "";
+  }
+
+  private async deleteSession(sessionId: string): Promise<void> {
+    if (sessionId === this.sessionLabel && this.view.kind !== "sessions") return;
+    try {
+      await this.api().deleteSession(sessionId);
+      await this.refreshSessions();
+    } catch (err) {
+      this.error = String(err);
+    }
+  }
+
+  private renderTimeline(sessionId: string) {
+    return html`
+      <jx-timeline-view
+        .api=${this.api()}
+        .sessionId=${sessionId}
+        .onBack=${this.backToSessions}
+      ></jx-timeline-view>
     `;
   }
 
@@ -282,7 +349,9 @@ export class JxApp extends LitElement {
       ${
         this.view.kind === "canvas"
           ? this.renderCanvas(this.view.target)
-          : html`
+          : this.view.kind === "timeline"
+            ? this.renderTimeline(this.view.sessionId)
+            : html`
               <nav>
                 <button
                   class=${this.view.kind === "sessions" ? "active" : ""}

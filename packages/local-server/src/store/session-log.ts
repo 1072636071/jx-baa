@@ -1,13 +1,20 @@
+import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import type { SessionEvent } from "./events";
 import { isTraversalSegment } from "./session-index";
 
 /**
- * One co-driving session per server run (v0): `sessions/<stamp>/event-log.jsonl`
- * plus binary artifacts under `assets/`. Sessions become first-class entities in M3.
+ * One co-driving session per server run: `sessions/<stamp>/event-log.jsonl`
+ * (append-only, line-level atomic) plus binary artifacts under `assets/`.
+ * This is the M3 "first-class session": a validated typed event stream whose
+ * shape is independent of the WS protocol envelopes (see events.ts).
  */
 export class SessionLog {
-  private constructor(readonly dir: string) {}
+  private constructor(
+    readonly dir: string,
+    readonly id: string,
+  ) {}
 
   /** The `sessions/` parent directory that holds every session (incl. this one). */
   get sessionsBase(): string {
@@ -22,12 +29,17 @@ export class SessionLog {
       `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
     const dir = resolve(dataDir, "sessions", `${stamp}-co-drive`);
     await mkdir(resolve(dir, "assets"), { recursive: true });
-    return new SessionLog(dir);
+    return new SessionLog(dir, `${stamp}-co-drive`);
   }
 
-  async event(kind: string, payload: Record<string, unknown>): Promise<void> {
-    const line = JSON.stringify({ ts: new Date().toISOString(), kind, ...payload });
-    await appendFile(join(this.dir, "event-log.jsonl"), `${line}\n`, "utf8");
+  /**
+   * Append a session event as one JSONL line. Appends are line-level atomic:
+   * `appendFile` either appends fully or not at all on crash, so a torn write
+   * never corrupts a previously-persisted line. Callers pass a fully formed
+   * event (post-masking by the write layer).
+   */
+  async write(event: SessionEvent): Promise<void> {
+    await appendFile(join(this.dir, "event-log.jsonl"), `${JSON.stringify(event)}\n`, "utf8");
   }
 
   async saveAsset(name: string, bytes: Buffer): Promise<string> {

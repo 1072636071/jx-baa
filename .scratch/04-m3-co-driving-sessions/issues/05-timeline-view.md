@@ -1,6 +1,6 @@
 # 05 工作台时间线视图
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 04
 

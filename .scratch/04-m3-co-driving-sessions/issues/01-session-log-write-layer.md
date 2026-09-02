@@ -1,6 +1,6 @@
 # 01 会话日志写入层
 
-**Status:** ready-for-agent
+**Status:** done
 
 （无阻塞——可立即开始）
 

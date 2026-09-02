@@ -1,6 +1,6 @@
 # 03 人工接管事件
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 01
 

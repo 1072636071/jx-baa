@@ -80,6 +80,21 @@ export class RelayClient {
     }
   }
 
+  /** Report a human-arbitration event to the server over the live relay (M3 03). */
+  sendIntervention(reason: "user-opted-out" | "kill-switch", tabId?: number): void {
+    const ws = this.ws;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          v: PROTOCOL_VERSION,
+          type: "intervention",
+          reason,
+          ...(tabId !== undefined ? { tabId } : {}),
+        }),
+      );
+    }
+  }
+
   disconnect(): void {
     this.running = false;
     this.generation += 1;

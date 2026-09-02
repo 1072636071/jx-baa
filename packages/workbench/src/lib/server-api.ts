@@ -8,6 +8,10 @@ export interface SessionMeta {
   /** Directory basename, e.g. `20260902-101500-co-drive`. */
   id: string;
   createdAt: string;
+  begunAt: string | null;
+  endedAt: string | null;
+  eventCount: number;
+  assetCount: number;
 }
 
 export type AssetKind = "png" | "jpeg" | "svg";
@@ -15,6 +19,19 @@ export type AssetKind = "png" | "jpeg" | "svg";
 export interface AssetInfo {
   name: string;
   kind: AssetKind;
+}
+
+/** One validated session event (mirror of the server's storage schema). */
+export interface SessionEvent {
+  kind: string;
+  ts: string;
+  [key: string]: unknown;
+}
+
+export interface LogPage {
+  events: SessionEvent[];
+  nextCursor: number | null;
+  total: number;
 }
 
 export class HttpApi {
@@ -73,6 +90,58 @@ export class HttpApi {
     const res = await fetch(this.assetUrl(sessionId, name));
     if (!res.ok) throw new Error(`asset ${name} returned ${res.status}`);
     return res.text();
+  }
+
+  /** Read a page of a session's event log (validated). */
+  async readLog(sessionId: string, cursor = 0, limit = 200): Promise<LogPage> {
+    const q = new URLSearchParams({ cursor: String(cursor), limit: String(limit) });
+    const res = await fetch(`${this.base}/api/sessions/${encodeURIComponent(sessionId)}/log?${q}`);
+    if (!res.ok) throw new Error(`log returned ${res.status}`);
+    const body = (await res.json()) as { ok: true; events: SessionEvent[]; nextCursor: number | null; total: number };
+    return { events: body.events ?? [], nextCursor: body.nextCursor ?? null, total: body.total ?? 0 };
+  }
+
+  /**
+   * Download a session's self-contained ZIP archive (log + notes + assets).
+   * Resolves once the download has been triggered; throws with the HTTP status
+   * on a failed export so the caller can surface a readable error.
+   */
+  async exportZip(sessionId: string, fallbackName = `${sessionId}.zip`): Promise<void> {
+    const res = await fetch(`${this.base}/api/sessions/${encodeURIComponent(sessionId)}/export`);
+    if (!res.ok) throw new Error(`session export returned ${res.status}`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fallbackName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  /** Delete a session directory (log + assets). */
+  async deleteSession(sessionId: string): Promise<void> {
+    const res = await fetch(`${this.base}/api/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+    if (!res.ok) throw new Error(`delete session returned ${res.status}`);
+  }
+
+  /** Read all human notes for a session. */
+  async readNotes(sessionId: string): Promise<{ stepId: string; text: string; ts: string }[]> {
+    const res = await fetch(`${this.base}/api/sessions/${encodeURIComponent(sessionId)}/notes`);
+    if (!res.ok) throw new Error(`notes returned ${res.status}`);
+    const body = (await res.json()) as { notes: { stepId: string; text: string; ts: string }[] };
+    return body.notes ?? [];
+  }
+
+  /** Append a human note to a session step. */
+  async writeNote(sessionId: string, stepId: string, text: string): Promise<void> {
+    const res = await fetch(`${this.base}/api/sessions/${encodeURIComponent(sessionId)}/notes`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ stepId, text }),
+    });
+    if (!res.ok) throw new Error(`note returned ${res.status}`);
   }
 
   private async postAsset(payload: { name: string; dataUrl?: string; svg?: string; sessionId?: string }): Promise<string> {

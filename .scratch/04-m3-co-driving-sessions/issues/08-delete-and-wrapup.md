@@ -1,6 +1,6 @@
 # 08 会话删除 + M3 e2e 收口
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Blocked by:** 07
 
@@ -15,4 +15,5 @@
 
 ## 评论
 
-（评论与对话历史追加于此，新内容置于最前。）
+- 2026-09-02 收口：删除端点 `DELETE /api/sessions/:id` 连带资产一并移除，工作台列表即时刷新；扩展全链路 e2e 新增 `m3-session-log.spec.ts`（JSONL 事件序 + 打码 + zip 解包）共 14/14 绿，工作台 e2e 新增 `m3.spec.ts`（时间线/接管/备注/导出）8/8 绿；README 里程碑表 M3 标完成；typecheck/build/lint + 单测（local-server 23、extension 21）全绿。
+- （评论与对话历史追加于此，新内容置于最前。）

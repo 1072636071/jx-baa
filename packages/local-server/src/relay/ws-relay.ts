@@ -212,6 +212,10 @@ export class WsRelay extends EventEmitter {
       if (this.socket) this.send(this.socket, { v: PROTOCOL_VERSION, type: "pong", ts: Date.now() });
       return;
     }
+    if (m.type === "intervention") {
+      this.emit("intervention", m);
+      return;
+    }
     const pending = this.pending.get(m.id);
     if (!pending) return;
     this.pending.delete(m.id);

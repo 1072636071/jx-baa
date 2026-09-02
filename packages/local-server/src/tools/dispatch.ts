@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   TOOL_CATALOG,
   type ToolError,
@@ -5,6 +6,7 @@ import {
   type ToolResponse,
 } from "@jx-baa/protocol";
 import type { WsRelay } from "../relay/ws-relay";
+import { maskSensitive } from "../store/masking";
 import type { SessionLog } from "../store/session-log";
 
 export interface DispatchResult {
@@ -14,7 +16,9 @@ export interface DispatchResult {
 
 /**
  * Every tool is implemented by the bridge extension since the M1 kernel
- * milestone; the server validates, journals, and forwards.
+ * milestone; the server validates, journals, and forwards. Each invocation
+ * writes a typed begin/end pair to the session log — the parameter digest is
+ * masked at the write boundary so no secret touches the JSONL (M3 01/02).
  */
 export async function dispatchTool(
   relay: WsRelay,
@@ -28,14 +32,23 @@ export async function dispatchTool(
     return { error: { code: "BAD_PARAMS", message: check.error.message } };
   }
 
-  await session.event("tool_call", { tool, params });
+  const id = randomUUID();
+  await session.write({
+    kind: "tool.begin",
+    ts: new Date().toISOString(),
+    id,
+    tool,
+    params: maskSensitive(params),
+  });
 
   const response: ToolResponse = await relay.callTool(tool, params);
 
-  await session.event("tool_result", {
-    tool,
+  await session.write({
+    kind: "tool.end",
+    ts: new Date().toISOString(),
+    id,
     ok: response.ok,
-    ...(response.ok ? { result: response.result } : { error: response.error }),
+    outcome: maskSensitive(response.ok ? response.result : response.error),
   });
 
   return response.ok ? { result: response.result } : { error: response.error };
