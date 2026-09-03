@@ -359,21 +359,13 @@ export class KernelSession {
       await this.saveRecord(tabId, record);
       return;
     }
-    if (kind === "user-opted-out") {
-      // The user closed the transparency banner: they opted out. Persist the
-      // veto (storage.session) so a later SW restart cannot silently re-attach.
-      record.optedOut = true;
-      record.degradedReason = undefined;
-      this.log(`tab ${tabId}: user closed the transparency banner — staying detached`);
-      this.onIntervention?.("user-opted-out", tabId);
-      this.onStateChange?.(tabId);
-    } else {
-      // DevTools contention (or another transient detach): PRD asks for one
-      // quick automatic retry before settling into degraded read-only mode.
-      record.degradedReason = "devtools";
-      this.log(`tab ${tabId}: debugger detached (${reason ?? "unknown"}) — quick retry, then degrade`);
-      void this.scheduleReattach(tabId);
-    }
+    // Any non-tab-closed detach (DevTools contention, a `canceled_by_user` from
+    // the runtime / managed-browser policy) is TRANSIENT: one bounded automatic
+    // retry, then settle into degraded read-only. It is never a permanent
+    // opt-out — opting out is exclusively the banner's ✕ (kernel.optOut).
+    record.degradedReason = "devtools";
+    this.log(`tab ${tabId}: debugger detached (${reason ?? "unknown"}) — quick retry, then degrade`);
+    void this.scheduleReattach(tabId);
     await this.saveRecord(tabId, record);
   }
 

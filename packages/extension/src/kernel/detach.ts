@@ -11,20 +11,23 @@
 export type DetachKind =
   /** Tab navigated away/closed — drop all state silently. */
   | "tab-closed"
-  /** User clicked the X on the transparency banner — they opted out; NEVER auto re-attach. */
-  | "user-opted-out"
-  /** DevTools took over the client slot — degrade to read-only until it closes. */
+  /**
+   * Anything else (DevTools taking the slot, a `canceled_by_user` from the
+   * runtime/browser policy, a competing tool). Treated as a TRANSIENT detach:
+   * auto-reattach, settle to read-only if it persists. Permanent opt-out is
+   * exclusively the banner's ✕ (kernel.optOut) — external detaches never set
+   * optedOut, otherwise enterprise/DevTools environments lock every tab out.
+   */
   | "devtools";
 
 export function classifyDetach(reason: string | undefined): DetachKind {
   switch (reason) {
     case "target_closed":
       return "tab-closed";
-    case "canceled_by_user":
-      return "user-opted-out";
     default:
-      // Chrome gives no dedicated reason when DevTools grabs the target;
-      // anything else is treated as the DevTools/client-contention case.
+      // `canceled_by_user` (inspector closed, managed-browser policy killing
+      // chrome.debugger) is reported on normal detach; it must NOT be treated
+      // as a permanent user opt-out. Falling through keeps it reattachable.
       return "devtools";
   }
 }

@@ -25,4 +25,7 @@
 2026-09-03 实现：新建透明横幅 UI（✕ 永久退出 + 人工接管/恢复共驾，`content/index.ts` 注入，`data-jx-baa` 短值选择器，`aria-label` 无障碍）；横幅消息契约（`cs-protocol.ts` UI_MSG：getState/takeover/resume/optOut/pushState）；内核 paused 状态机 + `ensureAttached` 返回 `WAITING_FOR_HUMAN`（中文 message+hint，优先级 optedOut > paused > degraded），`takeOver/resume/optOut/uiState`；SW 处理横幅消息并推送状态。修复 `recordFor` 误改共享 `EMPTY_RECORD` 的隐患。sw.js 不从 cs-protocol 拉共享 chunk（会断 CS 桥接），消息 kind 在 sw 内联。单测 6 例 + e2e 3 例。
 
 <!-- review -->
-2026-09-03 代码审查（双维）：无阻断发现。处置 A 修复后重审通过——SW 三 case 合并 + `.bind(kernel)` + 错误兜底；`notifyBanner` 补 `.catch`；文案对齐规格「已接管 — + 恢复共驾」；删除夸大测试名用例；`uiState` type-only 复用 `BannerState`；no-tab 分支统一报错。全套门禁绿（typecheck/lint/单测 27/e2e 17）。置 done 待提交。真实 Chrome 手动冒烟保留为人工验证项。
+2026-09-03 代码审查（双维）：无阻断发现。处置 A 修复后重审通过——SW 三 case 合并 + `.bind(kernel)` + 错误兜底；`notifyBanner` 补 `.catch`；文案对齐规格「已接管 — + 恢复共驾」；删除夸大测试名用例；`uiState` type-only 复用 `BannerState`；no-tab 分支统一报错。全套门禁绿（typecheck/lint/单测 27/e2e 17）。真实 Chrome 手动冒烟保留为人工验证项。
+
+<!-- smoke-fix -->
+2026-09-03 手动冒烟发现并修复：外部 `canceled_by_user` 断开（DevTools 关闭 / 托管 Chrome 策略）被当作永久退出，导致部分环境每次 attach 即被锁成 `user-detached`，横幅无法出现。方案3：**只有点横幅 ✕ 才永久退出**；外部断开一律按瞬时处理（有界自动重连，持久则降级只读）。改 `detach.ts` 分类（取消 `user-opted-out` kind）、`kernel-session.ts` handleDetach 移除该分支、`detach.test.ts` 更新断言。扩展 e2e 17/17 绿。待提交。

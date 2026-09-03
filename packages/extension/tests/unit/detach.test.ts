@@ -6,8 +6,8 @@ describe("classifyDetach", () => {
     expect(classifyDetach("target_closed")).toBe("tab-closed");
   });
 
-  it("maps canceled_by_user to user-opted-out (never re-attach)", () => {
-    expect(classifyDetach("canceled_by_user")).toBe("user-opted-out");
+  it("treats canceled_by_user as a transient detach (reattachable, not opt-out)", () => {
+    expect(classifyDetach("canceled_by_user")).toBe("devtools");
   });
 
   it("treats missing/unknown reasons as the DevTools contention case", () => {
